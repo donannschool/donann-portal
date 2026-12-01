@@ -193,22 +193,33 @@
       </div>
 
       <!-- Student identity strip -->
-      <div class="grid grid-cols-2 sm:grid-cols-4 gap-4 text-sm mb-8 pb-6 border-b border-navy/15">
-        <div>
-          <p class="text-navy/50 text-xs mb-1">Student name</p>
-          <p class="font-medium text-navy" id="stat-name">&mdash;</p>
-        </div>
-        <div>
-          <p class="text-navy/50 text-xs mb-1">Class</p>
-          <p class="font-medium text-navy" id="stat-class">&mdash;</p>
-        </div>
-        <div>
-          <p class="text-navy/50 text-xs mb-1">Username</p>
-          <p class="font-medium text-navy font-mono" id="stat-username">&mdash;</p>
-        </div>
-        <div>
-          <p class="text-navy/50 text-xs mb-1">Clearance status</p>
-          <p class="font-medium" id="stat-clearance">&mdash;</p>
+      <div class="flex items-start gap-5 mb-8 pb-6 border-b border-navy/15">
+        <!-- Passport photo on the printed sheet. Hidden entirely (incl.
+             the gap above) if the student has no photo_url on file,
+             rather than showing a broken image or empty box. -->
+        <img id="sheet-student-photo" src="" alt="Student photo"
+             class="hidden w-20 h-24 object-cover border border-navy/20 shrink-0" />
+        <div class="grid grid-cols-2 sm:grid-cols-4 gap-4 text-sm flex-1">
+          <div>
+            <p class="text-navy/50 text-xs mb-1">Student name</p>
+            <p class="font-medium text-navy" id="stat-name">&mdash;</p>
+          </div>
+          <div>
+            <p class="text-navy/50 text-xs mb-1">Class</p>
+            <p class="font-medium text-navy" id="stat-class">&mdash;</p>
+          </div>
+          <div>
+            <p class="text-navy/50 text-xs mb-1">Username</p>
+            <p class="font-medium text-navy font-mono" id="stat-username">&mdash;</p>
+          </div>
+          <div>
+            <p class="text-navy/50 text-xs mb-1">Clearance status</p>
+            <p class="font-medium" id="stat-clearance">&mdash;</p>
+          </div>
+          <div>
+            <p class="text-navy/50 text-xs mb-1">Class teacher</p>
+            <p class="font-medium text-navy" id="stat-class-teacher">&mdash;</p>
+          </div>
         </div>
       </div>
 
@@ -710,6 +721,17 @@
       document.getElementById('stat-name').textContent = student.full_name;
       document.getElementById('stat-class').textContent = student.class_name;
       document.getElementById('stat-username').textContent = student.username || '—';
+      document.getElementById('stat-class-teacher').textContent = classTeacherName || '—';
+
+      // Passport photo on the printed sheet — same source as the portal
+      // avatar (students.photo_url). Left hidden if none is on file.
+      const sheetPhoto = document.getElementById('sheet-student-photo');
+      if (student.photo_url) {
+        sheetPhoto.src = student.photo_url;
+        sheetPhoto.classList.remove('hidden');
+      } else {
+        sheetPhoto.classList.add('hidden');
+      }
 
       // This function only ever runs after the paywall guard in
       // loadStudentData has already confirmed isCleared === true for the
@@ -827,7 +849,14 @@
     const stClassName = () => (currentStudent && currentStudent.class_name) || 'My class';
     const stSubjName = (o) => (o.subjects && o.subjects.subject_name) || o.subject_name || 'General';
     const stTeacher = (o) => o.teacher_name || o.posted_by_name || o.created_by_name || '';
-    const stQuizPending = (q) => !(ST.qSubs[q.id] && ST.qSubs[q.id].submitted_at) && new Date(q.due_date) >= new Date();
+    // The effective due date for THIS student: if a teacher granted a
+    // re-attempt with a new due date (reattempt_due_date), that date
+    // governs instead of the quiz's original due_date.
+    const stEffectiveDue = (q) => {
+      const sub = ST.qSubs[q.id];
+      return (sub && sub.reattempt_due_date) ? new Date(sub.reattempt_due_date) : new Date(q.due_date);
+    };
+    const stQuizPending = (q) => !(ST.qSubs[q.id] && ST.qSubs[q.id].submitted_at) && stEffectiveDue(q) >= new Date();
     const stProjPending = (p) => !ST.pSubs[p.id] && !(p.due_date && new Date(p.due_date) < new Date());
     const stBadge = (n) => n ? `<span class="inline-flex items-center justify-center min-w-[1.35rem] h-[1.35rem] px-1.5 ml-2 rounded-full bg-red-600 text-white text-xs font-bold" title="${n} task${n === 1 ? '' : 's'} to do">${n}</span>` : '';
     const stDays = (d) => { const a = new Date(d); a.setHours(0,0,0,0); const t = new Date(); t.setHours(0,0,0,0); return Math.round((t - a) / 864e5); };
@@ -887,7 +916,7 @@
       ST.qSubs = {};
       if (ST.quizzes.length) {
         const { data } = await supabaseClient.from('quiz_submissions')
-          .select('quiz_id, score_percentage, submitted_at, started_at').in('quiz_id', ST.quizzes.map(x => x.id));
+          .select('quiz_id, score_percentage, submitted_at, started_at, reattempt_due_date').in('quiz_id', ST.quizzes.map(x => x.id));
         (data || []).forEach(s => { ST.qSubs[s.quiz_id] = s; });
       }
       ST.pSubs = {};
@@ -961,7 +990,8 @@
       if (!ST.quizzes.length) { listEl.innerHTML = '<div class="bg-white border border-navy/10 p-8 text-center text-navy/50 text-sm">There are no quizzes for your class right now.</div>'; return; }
       const now = new Date();
       listEl.innerHTML = stFolders('quizzes', ST.quizzes, (q) => {
-        const sub = ST.qSubs[q.id], due = new Date(q.due_date), overdue = due < now;
+        const sub = ST.qSubs[q.id], due = stEffectiveDue(q), overdue = due < now;
+        const isReattempt = !!(sub && sub.reattempt_due_date);
         const done = sub && sub.submitted_at, inProgress = sub && !sub.submitted_at && sub.started_at;
         let badge, button = '';
         if (done) badge = `<span class="text-emerald-700 font-medium">Completed · ${sub.score_percentage}%</span>`;
@@ -973,7 +1003,7 @@
         return `<div class="bg-white border border-navy/10 p-4 flex items-center justify-between gap-4 flex-wrap">
           <div class="min-w-0"><p class="font-medium text-navy">${escapeHtml(q.title)}</p>
             <p class="text-sm text-navy/50">${q.duration_minutes} minutes</p>
-            <p class="text-xs text-navy/40 mt-1">Due ${due.toLocaleString('en-GB', { day: 'numeric', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit' })}</p></div>
+            <p class="text-xs text-navy/40 mt-1">${isReattempt ? 'Re-attempt due ' : 'Due '}${due.toLocaleString('en-GB', { day: 'numeric', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit' })}</p></div>
           <div class="flex items-center gap-4 shrink-0"><span class="text-sm">${badge}</span>${button}</div></div>`;
       }, stQuizPending, 'space-y-3', (q) => !!(ST.qSubs[q.id] && ST.qSubs[q.id].submitted_at));
       listEl.querySelectorAll('[data-sq-start]').forEach(btn => btn.addEventListener('click', () => sqStart(btn.dataset.sqStart, btn)));

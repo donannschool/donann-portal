@@ -537,6 +537,15 @@
             <p class="text-xs text-amber-800">This subject has an online <strong>Class Test</strong> quiz. Physical test scores marked <span class="font-semibold text-amber-700">Auto</span> are taken directly from that quiz — no manual entry needed. Students who have not yet submitted the online quiz will still need a manual score.</p>
           </div>
 
+          <!-- Notice: shown when there is no quiz and no graded project at all,
+               so the manual test box is unlocked to /40 and becomes the whole CA -->
+          <div id="cca-pt40-notice" class="hidden px-6 py-3 border-b border-sky/30 bg-sky/5 flex items-start gap-2">
+            <svg class="w-4 h-4 text-sky shrink-0 mt-0.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+              <circle cx="12" cy="12" r="10"/><path stroke-linecap="round" d="M12 8v4m0 4h.01"/>
+            </svg>
+            <p class="text-xs text-navy/70">No quiz or project has been set up for this subject/class, so the manual test score below counts for the <strong>full CA (out of 40)</strong> instead of /20.</p>
+          </div>
+
           <div class="px-6 py-3 border-b border-navy/10 bg-navy/[0.02] flex items-center justify-between flex-wrap gap-3">
             <p id="cca-status" class="hidden text-sm px-3 py-2 border"></p>
             <button id="cca-calc-btn" class="bg-brown text-white px-6 py-2.5 font-medium hover:bg-brown/90 transition-colors ml-auto">
@@ -1154,6 +1163,42 @@
         .limit(1)
         .maybeSingle();
 
+      // Does ANY quiz (regular or Class Test) exist for this subject +
+      // class + teacher? If there is truly nothing online at all — no
+      // regular quiz, no Class Test quiz, and (checked below) no graded
+      // project — the manual Physical/Midterm Test box becomes the WHOLE
+      // CA score and unlocks from /20 to /40, since there is no other
+      // half to combine it with.
+      const { count: anyQuizCount } = await supabaseClient
+        .from('quizzes')
+        .select('id', { count: 'exact', head: true })
+        .eq('subject_id', ccaAssignment.subjectId)
+        .eq('class_level', ccaAssignment.className)
+        .eq('created_by', currentStaff.id);
+
+      // Graded projects for this subject + class (same check used in the
+      // Calculate & Sync CA handler below) — also counts toward "nothing
+      // online at all".
+      const { data: projectsForUnlock } = await supabaseClient
+        .from('projects').select('id')
+        .eq('subject_id', ccaAssignment.subjectId).eq('class_id', ccaAssignment.classId);
+      const projIdsForUnlock = (projectsForUnlock || []).map(p => p.id);
+      let hasAnyProjectForUnlock = false;
+      if (projIdsForUnlock.length) {
+        const { count: gradedProjCount } = await supabaseClient
+          .from('project_submissions')
+          .select('id', { count: 'exact', head: true })
+          .in('project_id', projIdsForUnlock)
+          .not('grade_percentage', 'is', null);
+        hasAnyProjectForUnlock = (gradedProjCount || 0) > 0;
+      }
+
+      // The manual test box unlocks to /40 ONLY when there is nothing
+      // online whatsoever for this subject/class: no quiz of any kind
+      // (regular or Class Test) and no graded project.
+      const ptUnlockedTo40 = (anyQuizCount || 0) === 0 && !hasAnyProjectForUnlock;
+      const ptMax = ptUnlockedTo40 ? 40 : 20;
+
       // If a class test quiz exists, pre-compute each student's scaled score
       // (quiz % → /20) so we can show it in the manual input as read-only.
       const autoTestScoreMap = {};
@@ -1185,6 +1230,10 @@
         noticeEl.classList.add('hidden');
       }
 
+      // Show a notice banner when the manual test box is unlocked to /40.
+      const pt40NoticeEl = document.getElementById('cca-pt40-notice');
+      pt40NoticeEl.classList.toggle('hidden', !ptUnlockedTo40);
+
       rowsEl.innerHTML = students.map(s => {
         const hasAutoScore = classTestQuiz && autoTestScoreMap[s.id] !== undefined;
         const displayVal   = hasAutoScore ? autoTestScoreMap[s.id] : (ptMap[s.id] ?? '');
@@ -1199,9 +1248,9 @@
           <span class="cca-quiz-avg text-sm text-navy/40">—</span>
           <span class="cca-proj-avg text-sm text-navy/40">—</span>
           <div class="flex items-center gap-1">
-            <input type="number" min="0" max="20" placeholder="Test"
-                   value="${displayVal}" class="${inputClass}" data-max="20" ${isDisabled}>
-            <span class="text-navy/30 text-xs">/20</span>
+            <input type="number" min="0" max="${ptMax}" placeholder="Test"
+                   value="${displayVal}" class="${inputClass}" data-max="${ptMax}" ${isDisabled}>
+            <span class="text-navy/30 text-xs">/${ptMax}</span>
             ${autoTag}
           </div>
         </div>`;
@@ -1320,6 +1369,14 @@
           return mine.length ? mine.reduce((a, b) => a + b, 0) / mine.length : null;
         };
 
+        // Nothing online at all for this subject/class: no quiz of any
+        // kind (regular or Class Test) was ever created, and no project
+        // was graded. In that case the manual Physical/Midterm Test box
+        // was unlocked to /40 (see ccaLoadRoster), and that single number
+        // IS the whole CA — it is not added on top of a quiz/project half
+        // that doesn't exist.
+        const noQuizNoProjectAtAll = quizIds.length === 0 && !hasGradedProjects;
+
         const payload = [];
         const rowsEl = document.getElementById('cca-rows');
         ccaRoster.forEach(s => {
@@ -1327,15 +1384,22 @@
           const projAvgPct = avgFor(projSubs, s.id, 'grade_percentage');
           const pt = Number(ptMap[s.id] ?? 0);
 
-          let stepA, stepB;
-          if (hasGradedProjects) {
-            stepA = quizAvgPct === null ? 0 : (quizAvgPct / 100) * 10;
-            stepB = projAvgPct === null ? 0 : (projAvgPct / 100) * 10;
+          let finalCA;
+          if (noQuizNoProjectAtAll) {
+            // pt is already /40 here (manual entry only, input unlocked).
+            finalCA = Math.round(pt);
           } else {
-            stepA = quizAvgPct === null ? 0 : (quizAvgPct / 100) * 20;
-            stepB = 0;
+            let stepA, stepB;
+            if (hasGradedProjects) {
+              stepA = quizAvgPct === null ? 0 : (quizAvgPct / 100) * 10;
+              stepB = projAvgPct === null ? 0 : (projAvgPct / 100) * 10;
+            } else {
+              stepA = quizAvgPct === null ? 0 : (quizAvgPct / 100) * 20;
+              stepB = 0;
+            }
+            // pt is /20 here (either auto from a Class Test quiz or manual).
+            finalCA = Math.round(stepA + stepB + pt);
           }
-          const finalCA = Math.round(stepA + stepB + pt);
 
           const row = rowsEl.querySelector(`[data-student-id="${s.id}"]`);
           if (row) {
@@ -2475,9 +2539,31 @@
 
       rowsEl.querySelectorAll('[data-qz-reopen]').forEach(btn => {
         btn.addEventListener('click', async () => {
-          if (!confirm('Let this student retake the quiz? Their current score will be erased.')) return;
+          // The quiz's original due date has normally already passed by
+          // the time a teacher grants a re-attempt (that's the whole
+          // reason they're granting one), so ask for a new due date/time
+          // just for this student and pass it to the RPC. Defaulting to
+          // 24 hours from now saves typing for the common case but the
+          // teacher can change it.
+          const defaultLocal = new Date(Date.now() + 24 * 60 * 60 * 1000);
+          defaultLocal.setMinutes(defaultLocal.getMinutes() - defaultLocal.getTimezoneOffset());
+          const promptDefault = defaultLocal.toISOString().slice(0, 16);
+          const chosen = prompt(
+            'Let this student retake the quiz? Their current score will be erased.\n\n' +
+            'New due date & time for THIS student\'s re-attempt (format: YYYY-MM-DDTHH:MM):',
+            promptDefault
+          );
+          if (chosen === null) return; // cancelled
+          const newDue = new Date(chosen);
+          if (isNaN(newDue.getTime()) || newDue <= new Date()) {
+            alert('Please enter a valid future date and time (e.g. 2026-12-05T14:00).');
+            return;
+          }
           btn.disabled = true;
-          const { data, error } = await supabaseClient.rpc('grant_quiz_reattempt', { p_submission_id: btn.dataset.qzReopen });
+          const { data, error } = await supabaseClient.rpc('grant_quiz_reattempt', {
+            p_submission_id: btn.dataset.qzReopen,
+            p_new_due_date: newDue.toISOString(),
+          });
           const statusEl = document.getElementById('qz-results-status');
           if (error || data?.error) {
             btn.disabled = false;
@@ -2485,7 +2571,7 @@
             console.error(error);
             return;
           }
-          showStatus(statusEl, 'Re-attempt granted. The student can open the quiz again.', false);
+          showStatus(statusEl, `Re-attempt granted. The student can open the quiz again until ${newDue.toLocaleString()}.`, false);
           qzLoadResults(quiz);
         });
       });
