@@ -230,7 +230,7 @@
                 <tr id="master-head-row">
                   <th class="sticky-student-col px-4 py-3 font-medium whitespace-nowrap bg-navy/5">Student</th>
                   <!-- one CA / Exam / Total group per subject, injected by JS -->
-                  <th class="px-4 py-3 font-medium text-center whitespace-nowrap">Total</th>
+                  <th id="master-total-th" class="px-4 py-3 font-medium text-center whitespace-nowrap">Total</th>
                   <th class="px-4 py-3 font-medium text-center whitespace-nowrap">Average %</th>
                   <th class="px-4 py-3 font-medium text-center whitespace-nowrap">Position</th>
                   <th class="px-4 py-3 font-medium w-96 no-print">Class teacher comment</th>
@@ -2017,7 +2017,7 @@
       // (the last 4 th elements in the row). Using insertAdjacentElement
       // 'afterend' on the student column would reverse the order because
       // each new th lands at position 2, pushing the previous ones right.
-      const totalTh = headRow.querySelector('th:nth-last-child(4)'); // the "Total" th
+      const totalTh = document.getElementById('master-total-th'); // the "Total" th (found by id, so extra columns can never shift it)
       subjectList.forEach(subj => {
         const th = document.createElement('th');
         th.className = 'subj-col-group px-2 py-3 font-medium text-center whitespace-nowrap border-l border-navy/10';
