@@ -44,6 +44,16 @@
 
   /* master-print-header now renders inline on-screen too (it shows the
      class teacher's name), so it's no longer print-only/hidden by default. */
+
+  /* Sticky student-name column: stays pinned to the left edge while the
+     subject columns scroll past it horizontally, so a score can never
+     be misread against the wrong row once the name scrolls out of view. */
+  #master-table-scroll { position: relative; }
+  .sticky-student-col {
+    position: sticky; left: 0; z-index: 2;
+    box-shadow: 2px 0 4px -2px rgba(27,58,107,0.15);
+  }
+  td.sticky-student-col { background: white; }
 </style>
 </head>
 <body class="bg-[#F5F7FA] text-navy-dark font-body min-h-screen">
@@ -194,20 +204,31 @@
           </button>
         </div>
 
+        <!-- Approval status (read-only here — approval itself only
+             happens in the main Admin portal). -->
+        <p id="master-approval-status" class="hidden mb-4 p-3 border text-sm no-print"></p>
+
         <div id="master-print-area">
-          <div class="mb-4 flex items-start justify-between gap-4" id="master-print-header">
-            <div>
-              <p class="font-display text-xl text-navy" id="master-print-title">Class Master Sheet</p>
-              <p class="text-sm text-navy/60" id="master-print-subtitle"></p>
+          <div class="mb-5 pb-4 border-b-2 border-navy/20 flex items-start justify-between gap-4" id="master-print-header">
+            <div class="flex items-start gap-3">
+              <img src="logo.png" alt="Don-Ann School logo" class="w-12 h-12 object-cover rounded-full" onerror="this.style.display='none';">
+              <div>
+                <p class="font-display text-lg text-navy font-bold leading-tight">Don-Ann School</p>
+                <p class="font-display text-xl text-navy" id="master-print-title">Class Master Sheet</p>
+                <p class="text-sm text-navy/60" id="master-print-subtitle"></p>
+              </div>
             </div>
-            <p class="text-sm text-navy/70 text-right" id="master-print-classteacher"></p>
+            <div class="text-right">
+              <p class="text-sm text-navy/70" id="master-print-classteacher"></p>
+              <p class="text-sm mt-1" id="master-print-approval"></p>
+            </div>
           </div>
 
-          <div class="bg-white border border-navy/10 overflow-x-auto">
+          <div class="bg-white border border-navy/10 overflow-x-auto" id="master-table-scroll">
             <table class="w-full text-sm" id="master-table">
               <thead class="bg-navy/5 text-navy text-left">
                 <tr id="master-head-row">
-                  <th class="px-4 py-3 font-medium whitespace-nowrap">Student</th>
+                  <th class="sticky-student-col px-4 py-3 font-medium whitespace-nowrap bg-navy/5">Student</th>
                   <!-- one CA / Exam / Total group per subject, injected by JS -->
                   <th class="px-4 py-3 font-medium text-center whitespace-nowrap">Total</th>
                   <th class="px-4 py-3 font-medium text-center whitespace-nowrap">Average %</th>
@@ -292,7 +313,7 @@
       <!-- ========================================================= -->
       <section id="tab-signature" class="panel">
         <h1 class="font-display text-2xl text-navy mb-1">My signature</h1>
-        <p class="text-navy/60 mb-6">Upload a scanned or photographed image of your signature. It will appear automatically on every student report card, printed as the Principal's signature.</p>
+        <p class="text-navy/60 mb-6">Upload a scanned or photographed image of your signature. It will appear automatically on every student report card and class master sheet, printed as the Academic Admin's signature.</p>
 
         <div class="bg-white border border-navy/10 p-6 max-w-md space-y-4">
           <div>
@@ -740,7 +761,10 @@
       currentStaff = staffRow;
       document.getElementById('login-screen').classList.add('hidden');
       document.getElementById('app-screen').classList.remove('hidden');
-      document.getElementById('teacher-name').textContent = `${staffRow.full_name} · ${staffRow.role}`;
+      // staffRow.role stays 'Principal' in the database; only the
+      // displayed label changes to the school's new title.
+      const displayRole = staffRow.role === 'Principal' ? 'Academic Admin' : staffRow.role;
+      document.getElementById('teacher-name').textContent = `${staffRow.full_name} · ${displayRole}`;
 
       // Show her passport photo next to her name if one was captured at
       // registration; otherwise fall back to her first initial so the
@@ -1923,6 +1947,28 @@
       document.getElementById('master-print-classteacher').textContent =
         `Class teacher: ${currentStaff.full_name}`;
 
+      // Approval status — read-only for the teacher; approving/revoking
+      // only happens in the main Admin portal. Shown so a teacher knows
+      // whether her students can already see this term's result.
+      const statusBanner = document.getElementById('master-approval-status');
+      const printApprovalEl = document.getElementById('master-print-approval');
+      const { data: approvalRow } = await supabaseClient
+        .from('master_sheet_approvals')
+        .select('approved_at')
+        .eq('class_id', activeClass.classId).eq('session_id', sessionId).eq('term', term)
+        .maybeSingle();
+      statusBanner.classList.remove('hidden');
+      if (approvalRow) {
+        const when = new Date(approvalRow.approved_at).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric' });
+        statusBanner.className = 'mb-4 p-3 border border-emerald-200 bg-emerald-50 text-sm text-emerald-800 no-print';
+        statusBanner.textContent = `Approved on ${when}. Cleared students in this class can see this term's result.`;
+        printApprovalEl.innerHTML = `<span class="font-medium text-emerald-700">✓ Approved</span><br>${when}`;
+      } else {
+        statusBanner.className = 'mb-4 p-3 border border-amber-200 bg-amber-50 text-sm text-amber-800 no-print';
+        statusBanner.textContent = 'Not yet approved by the Academic Admin — students cannot see this term\'s result yet.';
+        printApprovalEl.textContent = '';
+      }
+
       const { data: students } = await supabaseClient
         .from('students')
         .select('id, full_name')
@@ -2034,7 +2080,7 @@
 
         return `
         <tr data-student-id="${s.id}">
-          <td class="px-4 py-3 align-top font-medium text-navy whitespace-nowrap">${escapeHtml(s.full_name)}</td>
+          <td class="sticky-student-col px-4 py-3 align-top font-medium text-navy whitespace-nowrap">${escapeHtml(s.full_name)}</td>
           ${subjCells}
           <td class="px-3 py-3 align-top text-center font-medium text-navy whitespace-nowrap">${t.avgPct === null ? '—' : t.total}</td>
           <td class="px-3 py-3 align-top text-center font-medium text-navy whitespace-nowrap">${t.avgPct === null ? '—' : t.avgPct.toFixed(1) + '%'}</td>
@@ -2064,15 +2110,38 @@
       lastMasterSheetData = {
         className: activeClass.className, sessionLabel, term,
         classTeacherName: currentStaff.full_name,
+        approvedAt: approvalRow?.approved_at || null,
         subjectList, students, scoresByStudent, totalsByStudent, positionByStudent, ordinal,
       };
     }
     let lastMasterSheetData = null;
 
+    // Loads logo.png as a base64 data URL so jsPDF can embed it (jsPDF
+    // needs the actual image data, not a file path/URL). Cached after
+    // the first successful load since the file never changes mid-session.
+    let cachedLogoDataUrl = null;
+    async function getLogoDataUrl() {
+      if (cachedLogoDataUrl !== null) return cachedLogoDataUrl; // '' counts as "tried, missing"
+      try {
+        const res = await fetch('logo.png');
+        if (!res.ok) { cachedLogoDataUrl = ''; return ''; }
+        const blob = await res.blob();
+        cachedLogoDataUrl = await new Promise((resolve) => {
+          const reader = new FileReader();
+          reader.onload = () => resolve(reader.result);
+          reader.onerror = () => resolve('');
+          reader.readAsDataURL(blob);
+        });
+      } catch {
+        cachedLogoDataUrl = '';
+      }
+      return cachedLogoDataUrl;
+    }
+
     // "Download master sheet (PDF)" — builds one landscape PDF page sized
     // to fit every subject column (CA/Exam/Total), so nothing is clipped
     // the way the browser's own Print dialog clipped columns off-screen.
-    function downloadMasterSheetPdf() {
+    async function downloadMasterSheetPdf() {
       const d = lastMasterSheetData;
       if (!d) return;
       const { jsPDF } = window.jspdf;
@@ -2085,13 +2154,33 @@
       const pageWidth = Math.max(297, tableWidth + 20); // never narrower than A4 landscape
       const doc = new jsPDF({ orientation: 'landscape', unit: 'mm', format: [pageWidth, 210] });
 
+      // School letterhead — logo (if it loads) + bold school name, since
+      // this sheet can double as an official document (e.g. proof of
+      // employment for a class teacher's own immigration paperwork).
+      const logoDataUrl = await getLogoDataUrl();
+      let titleX = 10;
+      if (logoDataUrl) {
+        try { doc.addImage(logoDataUrl, 'PNG', 10, 7, 14, 14); titleX = 27; } catch { /* unsupported format — skip logo, keep text */ }
+      }
       doc.setFont('helvetica', 'bold');
-      doc.setFontSize(14);
-      doc.text('Class Master Sheet', 10, 12);
+      doc.setFontSize(13);
+      doc.text('Don-Ann School', titleX, 12);
+      doc.setFontSize(11);
+      doc.text('Class Master Sheet', titleX, 18);
       doc.setFont('helvetica', 'normal');
       doc.setFontSize(9);
-      doc.text(`${d.className} · ${d.sessionLabel} · ${d.term}`, 10, 18);
-      doc.text(`Class teacher: ${d.classTeacherName}`, pageWidth - 10, 18, { align: 'right' });
+      doc.text(`${d.className} · ${d.sessionLabel} · ${d.term}`, titleX, 23);
+      doc.text(`Class teacher: ${d.classTeacherName}`, pageWidth - 10, 12, { align: 'right' });
+      if (d.approvedAt) {
+        const when = new Date(d.approvedAt).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric' });
+        doc.setTextColor(6, 95, 70);
+        doc.text(`✓ Approved by Academic Admin · ${when}`, pageWidth - 10, 18, { align: 'right' });
+        doc.setTextColor(0, 0, 0);
+      } else {
+        doc.setTextColor(180, 83, 9);
+        doc.text('Not yet approved by Academic Admin', pageWidth - 10, 18, { align: 'right' });
+        doc.setTextColor(0, 0, 0);
+      }
 
       // Two-row header: subject name spanning 3 sub-columns (CA/40,
       // Exam/60, Tot/100), matching the on-screen table exactly.
@@ -2122,7 +2211,7 @@
       });
 
       doc.autoTable({
-        startY: 22,
+        startY: 28,
         head: [headerRow1, headerRow2],
         body,
         theme: 'grid',

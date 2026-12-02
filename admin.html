@@ -47,6 +47,17 @@
 
   /* ams-print-header now renders inline on-screen too (class teacher
      name), so it's no longer print-only/hidden by default. */
+
+  /* Sticky student-name column on the master sheet: stays pinned to the
+     left edge of its own scroll container while the subject columns
+     scroll past it horizontally, so a score can never be read against
+     the wrong row once the name has scrolled out of view. */
+  #ams-table-scroll, #master-table-scroll { position: relative; }
+  .sticky-student-col {
+    position: sticky; left: 0; z-index: 2;
+    box-shadow: 2px 0 4px -2px rgba(27,58,107,0.15);
+  }
+  td.sticky-student-col { background: white; }
 </style>
 </head>
 <body class="bg-[#F5F7FA] text-navy-dark font-body">
@@ -531,7 +542,7 @@
                   <option>Primary Teacher</option>
                   <option>Secondary Teacher</option>
                   <option>Admin</option>
-                  <option>Principal</option>
+                  <option value="Principal">Academic Admin</option>
                   <option>Other</option>
                 </select>
               </div>
@@ -818,20 +829,41 @@
             </button>
           </div>
 
+          <!-- Approval status + action — gates whether cleared students in
+               this class can see their result for this session/term. -->
+          <div id="ams-approval-bar" class="hidden mb-6 p-4 border flex items-center justify-between gap-4 no-print">
+            <p id="ams-approval-status" class="text-sm"></p>
+            <div class="flex gap-2 shrink-0">
+              <button type="button" id="ams-approve-btn" class="bg-emerald-700 text-white px-4 py-2 text-sm font-medium hover:bg-emerald-800 transition-colors">
+                Approve this master sheet
+              </button>
+              <button type="button" id="ams-revoke-btn" class="hidden border border-red-300 text-red-700 px-4 py-2 text-sm font-medium hover:bg-red-50 transition-colors">
+                Revoke approval
+              </button>
+            </div>
+          </div>
+
           <div id="ams-print-area">
-            <div class="mb-4 flex items-start justify-between gap-4" id="ams-print-header">
-              <div>
-                <p class="font-display text-xl text-navy" id="ams-print-title">Class Master Sheet</p>
-                <p class="text-sm text-navy/60" id="ams-print-subtitle"></p>
+            <div class="mb-5 pb-4 border-b-2 border-navy/20 flex items-start justify-between gap-4" id="ams-print-header">
+              <div class="flex items-start gap-3">
+                <img src="logo.png" alt="Don-Ann School logo" class="w-12 h-12 object-cover rounded-full" onerror="this.style.display='none';">
+                <div>
+                  <p class="font-display text-lg text-navy font-bold leading-tight">Don-Ann School</p>
+                  <p class="font-display text-xl text-navy" id="ams-print-title">Class Master Sheet</p>
+                  <p class="text-sm text-navy/60" id="ams-print-subtitle"></p>
+                </div>
               </div>
-              <p class="text-sm text-navy/70 text-right" id="ams-print-classteacher"></p>
+              <div class="text-right">
+                <p class="text-sm text-navy/70" id="ams-print-classteacher"></p>
+                <p class="text-sm mt-1" id="ams-print-approval"></p>
+              </div>
             </div>
 
-            <div class="bg-white border border-navy/10 overflow-x-auto">
+            <div class="bg-white border border-navy/10 overflow-x-auto" id="ams-table-scroll">
               <table class="w-full text-sm" id="ams-table">
                 <thead class="bg-navy/5 text-navy text-left">
                   <tr id="ams-head-row">
-                    <th class="px-4 py-3 font-medium whitespace-nowrap">Student</th>
+                    <th class="sticky-student-col px-4 py-3 font-medium whitespace-nowrap bg-navy/5">Student</th>
                     <th class="px-4 py-3 font-medium text-center whitespace-nowrap">Total</th>
                     <th class="px-4 py-3 font-medium text-center whitespace-nowrap">Average %</th>
                     <th class="px-4 py-3 font-medium text-center whitespace-nowrap">Position</th>
@@ -3656,7 +3688,7 @@
               </div>
               <div>
                 <p class="font-medium text-navy">${escapeHtml(s.full_name)}</p>
-                <p class="text-sm text-navy/50">${escapeHtml(s.role)} &middot; ${escapeHtml(s.email || '')}</p>
+                <p class="text-sm text-navy/50">${escapeHtml(roleLabel(s.role))} &middot; ${escapeHtml(s.email || '')}</p>
               </div>
             </div>
             <div class="flex items-center gap-2">
@@ -4515,6 +4547,13 @@
       document.getElementById('ams-print-classteacher').textContent =
         classTeacherNames.length ? `Class teacher: ${classTeacherNames.join(', ')}` : '';
 
+      // Approval status for this exact class + session + term. A student
+      // in this class only sees their result once this row exists (see
+      // the matching check added to student.html's results gate).
+      // Returns the approval row (or null) so it can be reused below for
+      // the PDF download without a second, duplicate query.
+      const currentApproval = await loadAmsApprovalStatus(classId, sessionId, term, classLabel, sessionLabel);
+
       const { data: students } = await supabaseClient
         .from('students')
         .select('id, full_name')
@@ -4607,7 +4646,7 @@
 
         return `
         <tr>
-          <td class="px-4 py-3 align-top font-medium text-navy whitespace-nowrap">${escapeHtml(s.full_name)}</td>
+          <td class="sticky-student-col px-4 py-3 align-top font-medium text-navy whitespace-nowrap">${escapeHtml(s.full_name)}</td>
           ${subjCells}
           <td class="px-3 py-3 align-top text-center font-medium text-navy whitespace-nowrap">${t.avgPct === null ? '—' : t.total}</td>
           <td class="px-3 py-3 align-top text-center font-medium text-navy whitespace-nowrap">${t.avgPct === null ? '—' : t.avgPct.toFixed(1) + '%'}</td>
@@ -4623,14 +4662,36 @@
       lastAmsData = {
         className: classLabel, sessionLabel, term,
         classTeacherName: classTeacherNames.length ? classTeacherNames.join(', ') : '—',
+        approvedAt: currentApproval?.approved_at || null,
         subjectList, students, scoresByStudent, totalsByStudent, positionByStudent, ordinal,
       };
     }
     let lastAmsData = null;
 
-    // "Download master sheet (PDF)" — same approach as the teacher-facing
-    // version: one landscape PDF page sized to fit every subject column.
-    function downloadAdminMasterSheetPdf() {
+    // Loads logo.png as a base64 data URL so jsPDF can embed it.
+    let cachedLogoDataUrlAms = null;
+    async function getLogoDataUrlAms() {
+      if (cachedLogoDataUrlAms !== null) return cachedLogoDataUrlAms;
+      try {
+        const res = await fetch('logo.png');
+        if (!res.ok) { cachedLogoDataUrlAms = ''; return ''; }
+        const blob = await res.blob();
+        cachedLogoDataUrlAms = await new Promise((resolve) => {
+          const reader = new FileReader();
+          reader.onload = () => resolve(reader.result);
+          reader.onerror = () => resolve('');
+          reader.readAsDataURL(blob);
+        });
+      } catch {
+        cachedLogoDataUrlAms = '';
+      }
+      return cachedLogoDataUrlAms;
+    }
+
+    // "Download master sheet (PDF)" — one landscape PDF page sized to
+    // fit every subject column, with the school letterhead and the
+    // approval stamp (or "not yet approved" notice) in the header.
+    async function downloadAdminMasterSheetPdf() {
       const d = lastAmsData;
       if (!d) return;
       const { jsPDF } = window.jspdf;
@@ -4640,13 +4701,30 @@
       const pageWidth = Math.max(297, tableWidth + 20);
       const doc = new jsPDF({ orientation: 'landscape', unit: 'mm', format: [pageWidth, 210] });
 
+      const logoDataUrl = await getLogoDataUrlAms();
+      let titleX = 10;
+      if (logoDataUrl) {
+        try { doc.addImage(logoDataUrl, 'PNG', 10, 7, 14, 14); titleX = 27; } catch { /* unsupported format — skip logo, keep text */ }
+      }
       doc.setFont('helvetica', 'bold');
-      doc.setFontSize(14);
-      doc.text('Class Master Sheet', 10, 12);
+      doc.setFontSize(13);
+      doc.text('Don-Ann School', titleX, 12);
+      doc.setFontSize(11);
+      doc.text('Class Master Sheet', titleX, 18);
       doc.setFont('helvetica', 'normal');
       doc.setFontSize(9);
-      doc.text(`${d.className} · ${d.sessionLabel} · ${d.term}`, 10, 18);
-      doc.text(`Class teacher: ${d.classTeacherName}`, pageWidth - 10, 18, { align: 'right' });
+      doc.text(`${d.className} · ${d.sessionLabel} · ${d.term}`, titleX, 23);
+      doc.text(`Class teacher: ${d.classTeacherName}`, pageWidth - 10, 12, { align: 'right' });
+      if (d.approvedAt) {
+        const when = new Date(d.approvedAt).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric' });
+        doc.setTextColor(6, 95, 70);
+        doc.text(`✓ Approved by Academic Admin · ${when}`, pageWidth - 10, 18, { align: 'right' });
+        doc.setTextColor(0, 0, 0);
+      } else {
+        doc.setTextColor(180, 83, 9);
+        doc.text('Not yet approved by Academic Admin', pageWidth - 10, 18, { align: 'right' });
+        doc.setTextColor(0, 0, 0);
+      }
 
       const headerRow1 = [{ content: 'Student', rowSpan: 2, styles: { valign: 'middle' } }];
       const headerRow2 = [];
@@ -4675,7 +4753,7 @@
       });
 
       doc.autoTable({
-        startY: 22,
+        startY: 28,
         head: [headerRow1, headerRow2],
         body,
         theme: 'grid',
@@ -4689,6 +4767,100 @@
       doc.save(`Master_Sheet_${fileSafe(d.className)}_${fileSafe(d.term)}_${fileSafe(d.sessionLabel)}.pdf`);
     }
     document.getElementById('ams-download-btn').addEventListener('click', downloadAdminMasterSheetPdf);
+
+    // ------------------------------------------------------------------
+    // Master sheet approval — gates whether cleared students in this
+    // class can see their result for this exact session + term. Approval
+    // is per class + session + term (one row in master_sheet_approvals),
+    // not per student: approving unlocks the whole class's results at
+    // once, as the admin chose.
+    // ------------------------------------------------------------------
+    let amsApprovalCtx = null; // { classId, sessionId, term, classLabel, sessionLabel }
+
+    async function loadAmsApprovalStatus(classId, sessionId, term, classLabel, sessionLabel) {
+      amsApprovalCtx = { classId, sessionId, term, classLabel, sessionLabel };
+
+      // The admin login has no individual staff row of its own (see the
+      // note in approval.sql), so the name shown as having approved this
+      // is always whichever staff member currently holds role =
+      // 'Principal' — the same staff row the signature elsewhere already
+      // uses — looked up fresh here rather than stored on the approval
+      // row itself.
+      const [{ data: approval, error }, { data: principalRow }] = await Promise.all([
+        supabaseClient.from('master_sheet_approvals')
+          .select('approved_at')
+          .eq('class_id', classId).eq('session_id', sessionId).eq('term', term)
+          .maybeSingle(),
+        supabaseClient.from('staff').select('full_name')
+          .eq('role', 'Principal').eq('status', 'Active')
+          .order('created_at', { ascending: true }).limit(1).maybeSingle(),
+      ]);
+      const academicAdminName = principalRow?.full_name || 'the Academic Admin';
+
+      const bar = document.getElementById('ams-approval-bar');
+      const statusEl = document.getElementById('ams-approval-status');
+      const approveBtn = document.getElementById('ams-approve-btn');
+      const revokeBtn = document.getElementById('ams-revoke-btn');
+      const printApprovalEl = document.getElementById('ams-print-approval');
+      bar.classList.remove('hidden');
+
+      if (error) {
+        statusEl.textContent = 'Could not load approval status.';
+        bar.className = 'mb-6 p-4 border border-red-200 bg-red-50 flex items-center justify-between gap-4 no-print';
+        approveBtn.classList.add('hidden');
+        revokeBtn.classList.add('hidden');
+        printApprovalEl.textContent = '';
+        return null;
+      }
+
+      if (approval) {
+        const when = new Date(approval.approved_at).toLocaleString('en-GB', { day: 'numeric', month: 'short', year: 'numeric' });
+        const byName = academicAdminName;
+        statusEl.innerHTML = `<span class="font-medium text-emerald-800">Approved</span> by ${escapeHtml(byName)} on ${when}. Cleared students in this class can now see this term's result.`;
+        bar.className = 'mb-6 p-4 border border-emerald-200 bg-emerald-50 flex items-center justify-between gap-4 no-print';
+        approveBtn.classList.add('hidden');
+        revokeBtn.classList.remove('hidden');
+        printApprovalEl.innerHTML = `<span class="font-medium text-emerald-700">✓ Approved</span><br>${escapeHtml(byName)} · ${when}`;
+      } else {
+        statusEl.innerHTML = `<span class="font-medium text-amber-800">Not yet approved.</span> Cleared students in this class cannot see this term's result until an Academic Admin approves it here.`;
+        bar.className = 'mb-6 p-4 border border-amber-200 bg-amber-50 flex items-center justify-between gap-4 no-print';
+        approveBtn.classList.remove('hidden');
+        revokeBtn.classList.add('hidden');
+        printApprovalEl.textContent = '';
+      }
+      return approval; // null if none exists yet
+    }
+
+    document.getElementById('ams-approve-btn').addEventListener('click', async () => {
+      if (!amsApprovalCtx) return;
+      const { classId, sessionId, term, classLabel } = amsApprovalCtx;
+      if (!confirm(`Approve ${classLabel}'s ${term} result? Cleared students in this class will immediately be able to see their result.`)) return;
+
+      const { error } = await supabaseClient.from('master_sheet_approvals').insert({
+        class_id: classId, session_id: sessionId, term: term,
+      });
+      if (error) {
+        alert('Could not approve this master sheet: ' + error.message);
+        console.error(error);
+        return;
+      }
+      await loadAmsApprovalStatus(classId, sessionId, term, amsApprovalCtx.classLabel, amsApprovalCtx.sessionLabel);
+    });
+
+    document.getElementById('ams-revoke-btn').addEventListener('click', async () => {
+      if (!amsApprovalCtx) return;
+      const { classId, sessionId, term, classLabel } = amsApprovalCtx;
+      if (!confirm(`Revoke approval for ${classLabel}'s ${term} result? Students will no longer be able to see it until it is approved again.`)) return;
+
+      const { error } = await supabaseClient.from('master_sheet_approvals')
+        .delete().eq('class_id', classId).eq('session_id', sessionId).eq('term', term);
+      if (error) {
+        alert('Could not revoke approval: ' + error.message);
+        console.error(error);
+        return;
+      }
+      await loadAmsApprovalStatus(classId, sessionId, term, amsApprovalCtx.classLabel, amsApprovalCtx.sessionLabel);
+    });
 
     document.getElementById('ams-class').addEventListener('change', loadAdminMasterSheet);
     document.getElementById('ams-session').addEventListener('change', loadAdminMasterSheet);
@@ -5455,6 +5627,16 @@
       return d.innerHTML;
     }
     function escapeAttr(str) { return escapeHtml(str).replace(/"/g, '&quot;'); }
+
+    // The stored staff.role value stays 'Principal' in the database (so
+    // nothing downstream that checks role === 'Principal' needs to
+    // change), but every place that DISPLAYS a role as text should read
+    // "Academic Admin" instead — that's the school's new title for the
+    // position. Route every such display through this one helper so the
+    // rename only has to be made in one place.
+    function roleLabel(role) {
+      return role === 'Principal' ? 'Academic Admin' : (role || '');
+    }
 
     // Hashes a PIN with SHA-256 — must produce the exact same output
     // as the hashPin() function inside the handle-attendance Edge

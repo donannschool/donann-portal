@@ -168,6 +168,11 @@
       Your report card for <span id="paywall-term" class="font-medium"></span> is locked because fees for this term are outstanding. Please contact the Bursar's office. Quizzes remain available regardless of fee status.
     </div>
 
+    <!-- ===== REPORT CARD: LOCKED (not yet approved) ===== -->
+    <div id="report-card-not-approved" class="hidden no-print bg-white border-l-4 border-amber-400 p-6 text-sm text-navy/70">
+      Your report card for <span id="approval-pending-term" class="font-medium"></span> is being finalised and has not yet been approved by the Academic Admin. It will appear here as soon as approval is complete.
+    </div>
+
     <!-- ===== REPORT CARD: CONTENT (cleared) ===== -->
     <div id="report-card-content">
     <!-- ===== PRINTABLE SHEET ===== -->
@@ -251,7 +256,7 @@
           </div>
         </div>
         <div class="border border-navy/15 p-5">
-          <p class="text-xs uppercase tracking-wide text-navy/50 mb-3">Principal's comment</p>
+          <p class="text-xs uppercase tracking-wide text-navy/50 mb-3">Academic Admin's comment</p>
           <p class="font-display text-lg text-navy" id="principal-comment">&mdash;</p>
           <p class="text-xs text-navy/40 mt-1">Automatically generated from overall percentage</p>
         </div>
@@ -272,10 +277,10 @@
         </div>
         <div>
           <div class="border-b border-navy/40 h-14 flex items-end pb-1">
-            <img id="principal-signature-img" src="" alt="Principal's signature" class="hidden h-12 object-contain">
+            <img id="principal-signature-img" src="" alt="Academic Admin's signature" class="hidden h-12 object-contain">
             <p id="principal-signature-text" class="signature-cursive text-2xl text-navy"></p>
           </div>
-          <p class="text-xs text-navy/50 mt-1">Principal's signature</p>
+          <p class="text-xs text-navy/50 mt-1">Academic Admin's signature</p>
         </div>
       </div>
 
@@ -411,7 +416,7 @@
       return 'F';
     }
 
-    // Automated Principal's comment based on overall percentage tiers.
+    // Automated Academic Admin's comment based on overall percentage tiers.
     function principalComment(pct) {
       if (pct >= 91) return 'OUTSTANDING!';
       if (pct >= 81) return 'EXCELLENT';
@@ -599,10 +604,31 @@
           document.getElementById('paywall-term').textContent = targetTerm;
           showOnly(stateDashboard);
           document.getElementById('report-card-locked').classList.remove('hidden');
+          document.getElementById('report-card-not-approved').classList.add('hidden');
           document.getElementById('report-card-content').classList.add('hidden');
           return; // no score data fetched for a locked report card
         }
         document.getElementById('report-card-locked').classList.add('hidden');
+
+        // APPROVAL GUARD — second, independent gate. Even a fully
+        // cleared student cannot see her result for this class/session/
+        // term until the Academic Admin has approved that master sheet
+        // in the admin portal (see master_sheet_approvals).
+        const { data: approvalRow } = await supabaseClient
+          .from('master_sheet_approvals')
+          .select('approved_at')
+          .eq('class_id', student.current_class_id)
+          .eq('session_id', targetSessionId)
+          .eq('term', targetTerm)
+          .maybeSingle();
+        if (!approvalRow) {
+          document.getElementById('approval-pending-term').textContent = targetTerm;
+          showOnly(stateDashboard);
+          document.getElementById('report-card-not-approved').classList.remove('hidden');
+          document.getElementById('report-card-content').classList.add('hidden');
+          return; // no score data fetched until approved
+        }
+        document.getElementById('report-card-not-approved').classList.add('hidden');
         document.getElementById('report-card-content').classList.remove('hidden');
 
         // 4. Cleared — fetch scores and comment, then render.
@@ -672,7 +698,7 @@
           classTeacherName = ctRow?.staff?.full_name || '';
         }
 
-        // Principal's signature — first active Principal on record. If
+        // Academic Admin's signature — first active Principal on record. If
         // more than one exists, this takes the first match; each school
         // is expected to have exactly one at a time.
         const { data: principalRow } = await supabaseClient
@@ -772,7 +798,7 @@
       // automated styled name.
       document.getElementById('teacher-signature').textContent = classTeacherName || '';
 
-      // Principal's signature: her actual uploaded image if she's set
+      // Academic Admin's signature: her actual uploaded image if she's set
       // one, otherwise fall back to the same cursive-typed-name style.
       const principalImg = document.getElementById('principal-signature-img');
       const principalText = document.getElementById('principal-signature-text');
