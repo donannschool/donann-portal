@@ -771,12 +771,16 @@
       const tbody = document.getElementById('scores-body');
       tbody.innerHTML = scores.map(row => {
         const classAvg = classAverageBySubject.get(row.subject_id);
+        // Red text for scores below threshold: CA<20, Exam<30, Total<50
+        const caClass   = (row.ca_score   !== null && row.ca_score   < 20) ? 'text-red-600 font-semibold' : '';
+        const examClass = (row.exam_score !== null && row.exam_score < 30) ? 'text-red-600 font-semibold' : '';
+        const totClass  = (row.total_score!== null && row.total_score< 50) ? 'text-red-600 font-semibold' : 'font-medium';
         return `
         <tr class="border-b border-navy/10">
           <td class="py-2.5 font-medium text-navy">${escapeHtml(row.subjects?.subject_name || 'Unknown subject')}</td>
-          <td class="py-2.5 text-center">${escapeHtml(String(row.ca_score))}</td>
-          <td class="py-2.5 text-center">${escapeHtml(String(row.exam_score))}</td>
-          <td class="py-2.5 text-center font-medium">${escapeHtml(String(row.total_score))}</td>
+          <td class="py-2.5 text-center ${caClass}">${escapeHtml(String(row.ca_score))}</td>
+          <td class="py-2.5 text-center ${examClass}">${escapeHtml(String(row.exam_score))}</td>
+          <td class="py-2.5 text-center ${totClass}">${escapeHtml(String(row.total_score))}</td>
           <td class="py-2.5 text-center text-navy/60">${classAvg !== undefined ? classAvg.toFixed(1) : '—'}</td>
           <td class="py-2.5 text-center font-medium">${escapeHtml(row.grade || letterGrade(row.total_score))}</td>
         </tr>
