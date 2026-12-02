@@ -39,6 +39,21 @@
   @keyframes slideUp { from{opacity:0; transform:translateY(12px);} to{opacity:1; transform:none;} }
   .modal-enter { animation: slideUp .25s ease-out both; }
   .toggle-dot { transition: transform .15s ease; }
+
+  /* ---- Print styles for "Print master sheet" on the View Master Sheet panel ---- */
+  #ams-print-header { display:none; }
+  @media print {
+    @page { size: A4 landscape; margin: 10mm; }
+    body.printing-master * { visibility: hidden; }
+    body.printing-master #ams-print-area,
+    body.printing-master #ams-print-area * { visibility: visible; }
+    body.printing-master #ams-print-area {
+      position: absolute; inset: 0; width: 100%;
+    }
+    body.printing-master #ams-print-header { display: block; }
+    body.printing-master .no-print { display: none !important; }
+    body.printing-master #ams-table { font-size: 10px; }
+  }
 </style>
 </head>
 <body class="bg-[#F5F7FA] text-navy-dark font-body">
@@ -795,8 +810,8 @@
           <h1 class="font-display text-2xl sm:text-3xl text-navy mb-1">View Master Sheet</h1>
           <p class="text-navy/60 mb-6">Read-only view of any class's scores and class teacher comments for a given session and term.</p>
 
-          <div class="bg-white border border-navy/10 p-6 sm:p-8 mb-6">
-            <div class="grid sm:grid-cols-3 gap-3">
+          <div class="bg-white border border-navy/10 p-6 sm:p-8 mb-6 no-print">
+            <div class="grid sm:grid-cols-3 gap-3 mb-4">
               <select id="ams-class" class="field-input text-sm">
                 <option value="" disabled selected>Select class</option>
               </select>
@@ -805,21 +820,33 @@
                 <option>1st Term</option><option>2nd Term</option><option>3rd Term</option>
               </select>
             </div>
+            <button type="button" id="ams-print-btn" class="border border-navy/25 text-navy px-4 py-2 text-sm font-medium hover:bg-navy hover:text-white transition-colors">
+              Print master sheet
+            </button>
           </div>
 
-          <div class="bg-white border border-navy/10 overflow-x-auto">
-            <table class="w-full text-sm min-w-[640px]">
-              <thead class="bg-navy/5 text-navy text-left">
-                <tr>
-                  <th class="px-4 py-3 font-medium">Student</th>
-                  <th class="px-4 py-3 font-medium">Subjects &amp; scores</th>
-                  <th class="px-4 py-3 font-medium w-72">Class teacher comment</th>
-                </tr>
-              </thead>
-              <tbody id="ams-rows" class="divide-y divide-navy/10">
-                <tr><td class="px-4 py-6 text-navy/40" colspan="3">Select a class, session, and term above.</td></tr>
-              </tbody>
-            </table>
+          <div id="ams-print-area">
+            <div class="mb-4" id="ams-print-header">
+              <p class="font-display text-xl text-navy" id="ams-print-title">Class Master Sheet</p>
+              <p class="text-sm text-navy/60" id="ams-print-subtitle"></p>
+            </div>
+
+            <div class="bg-white border border-navy/10 overflow-x-auto">
+              <table class="w-full text-sm" id="ams-table">
+                <thead class="bg-navy/5 text-navy text-left">
+                  <tr id="ams-head-row">
+                    <th class="px-4 py-3 font-medium whitespace-nowrap">Student</th>
+                    <th class="px-4 py-3 font-medium text-center whitespace-nowrap">Total</th>
+                    <th class="px-4 py-3 font-medium text-center whitespace-nowrap">Average %</th>
+                    <th class="px-4 py-3 font-medium text-center whitespace-nowrap">Position</th>
+                    <th class="px-4 py-3 font-medium w-72 no-print">Class teacher comment</th>
+                  </tr>
+                </thead>
+                <tbody id="ams-rows" class="divide-y divide-navy/10">
+                  <tr><td class="px-4 py-6 text-navy/40" colspan="20">Select a class, session, and term above.</td></tr>
+                </tbody>
+              </table>
+            </div>
           </div>
         </section>
 
@@ -4467,13 +4494,18 @@
       const sessionId = document.getElementById('ams-session').value;
       const term = document.getElementById('ams-term').value;
       const rowsEl = document.getElementById('ams-rows');
+      const headRow = document.getElementById('ams-head-row');
 
       if (!classId || !sessionId) {
-        rowsEl.innerHTML = '<tr><td class="px-4 py-6 text-navy/40" colspan="3">Select a class, session, and term above.</td></tr>';
+        rowsEl.innerHTML = '<tr><td class="px-4 py-6 text-navy/40" colspan="20">Select a class, session, and term above.</td></tr>';
         return;
       }
 
-      rowsEl.innerHTML = '<tr><td class="px-4 py-6 text-navy/40" colspan="3">Loading…</td></tr>';
+      rowsEl.innerHTML = '<tr><td class="px-4 py-6 text-navy/40" colspan="20">Loading…</td></tr>';
+
+      const classLabel = document.getElementById('ams-class').selectedOptions[0]?.textContent || '';
+      const sessionLabel = document.getElementById('ams-session').selectedOptions[0]?.textContent || '';
+      document.getElementById('ams-print-subtitle').textContent = `${classLabel} · ${sessionLabel} · ${term}`;
 
       const { data: students } = await supabaseClient
         .from('students')
@@ -4483,38 +4515,109 @@
         .order('full_name');
 
       if (!students || students.length === 0) {
-        rowsEl.innerHTML = '<tr><td class="px-4 py-6 text-navy/40" colspan="3">No active students in this class.</td></tr>';
+        rowsEl.innerHTML = '<tr><td class="px-4 py-6 text-navy/40" colspan="20">No active students in this class.</td></tr>';
         return;
       }
 
       const studentIds = students.map(s => s.id);
 
+      // Every subject linked to this class, so columns stay consistent
+      // even where one student is missing a score in one subject.
+      const { data: classSubjectLinks } = await supabaseClient
+        .from('class_subjects')
+        .select('subject_id, subjects(id, subject_name)')
+        .eq('class_id', classId);
+      const subjectList = (classSubjectLinks || [])
+        .map(l => l.subjects)
+        .filter(Boolean)
+        .sort((a, b) => (a.subject_name || '').localeCompare(b.subject_name || ''));
+
       const [{ data: scores }, { data: comments }] = await Promise.all([
-        supabaseClient.from('scores').select('student_id, total_score, subjects(subject_name)').in('student_id', studentIds).eq('session_id', sessionId).eq('term', term),
+        supabaseClient.from('scores').select('student_id, subject_id, ca_score, exam_score, total_score').in('student_id', studentIds).eq('session_id', sessionId).eq('term', term),
         supabaseClient.from('class_teacher_comments').select('student_id, comment').in('student_id', studentIds).eq('session_id', sessionId).eq('term', term),
       ]);
 
       const scoresByStudent = {};
       (scores || []).forEach(s => {
-        (scoresByStudent[s.student_id] = scoresByStudent[s.student_id] || []).push(`${s.subjects?.subject_name}: ${s.total_score ?? '—'}`);
+        if (!scoresByStudent[s.student_id]) scoresByStudent[s.student_id] = {};
+        scoresByStudent[s.student_id][s.subject_id] = s;
       });
       const commentByStudent = {};
       (comments || []).forEach(c => { commentByStudent[c.student_id] = c.comment; });
 
-      rowsEl.innerHTML = students.map(s => `
+      headRow.querySelectorAll('.subj-col-group').forEach(th => th.remove());
+      const studentTh = headRow.querySelector('th:first-child');
+      subjectList.forEach(subj => {
+        const th = document.createElement('th');
+        th.className = 'subj-col-group px-2 py-3 font-medium text-center whitespace-nowrap border-l border-navy/10';
+        th.innerHTML = `<div class="mb-1">${escapeHtml(subj.subject_name)}</div>
+          <div class="flex gap-2 text-[10px] text-navy/50 font-normal justify-center">
+            <span class="w-7">CA</span><span class="w-7">Exam</span><span class="w-7">Tot</span>
+          </div>`;
+        studentTh.insertAdjacentElement('afterend', th);
+      });
+
+      const studentTotals = students.map(s => {
+        const mine = subjectList
+          .map(subj => scoresByStudent[s.id]?.[subj.id]?.total_score)
+          .filter(v => v !== undefined && v !== null);
+        const total = mine.reduce((sum, v) => sum + Number(v), 0);
+        const maxPossible = mine.length * 100;
+        const avgPct = maxPossible > 0 ? (total / maxPossible) * 100 : null;
+        return { studentId: s.id, total, avgPct };
+      });
+      const ranked = studentTotals.filter(t => t.avgPct !== null).slice().sort((a, b) => b.avgPct - a.avgPct);
+      const positionByStudent = {};
+      ranked.forEach((t, i) => {
+        if (i > 0 && ranked[i - 1].avgPct === t.avgPct) {
+          positionByStudent[t.studentId] = positionByStudent[ranked[i - 1].studentId];
+        } else {
+          positionByStudent[t.studentId] = i + 1;
+        }
+      });
+      const totalsByStudent = {};
+      studentTotals.forEach(t => { totalsByStudent[t.studentId] = t; });
+
+      const ordinal = (n) => {
+        const s = ['th', 'st', 'nd', 'rd'], v = n % 100;
+        return n + (s[(v - 20) % 10] || s[v] || s[0]);
+      };
+
+      rowsEl.innerHTML = students.map(s => {
+        const subjCells = subjectList.map(subj => {
+          const row = scoresByStudent[s.id]?.[subj.id];
+          const ca = row?.ca_score ?? '—', exam = row?.exam_score ?? '—', tot = row?.total_score ?? '—';
+          return `<td class="px-2 py-3 align-top text-center border-l border-navy/10">
+            <div class="flex gap-2 justify-center text-navy/80">
+              <span class="w-7">${escapeHtml(String(ca))}</span><span class="w-7">${escapeHtml(String(exam))}</span><span class="w-7 font-medium text-navy">${escapeHtml(String(tot))}</span>
+            </div>
+          </td>`;
+        }).join('');
+
+        const t = totalsByStudent[s.id];
+        const pos = positionByStudent[s.id];
+
+        return `
         <tr>
           <td class="px-4 py-3 align-top font-medium text-navy whitespace-nowrap">${escapeHtml(s.full_name)}</td>
-          <td class="px-4 py-3 align-top text-navy/70">
-            ${(scoresByStudent[s.id] || []).length
-              ? `<div class="flex flex-wrap gap-x-3 gap-y-1">${scoresByStudent[s.id].map(t => `<span>${escapeHtml(t)}</span>`).join('')}</div>`
-              : '<span class="text-navy/30">No scores yet</span>'}
-          </td>
-          <td class="px-4 py-3 align-top text-navy/70">
+          ${subjCells}
+          <td class="px-3 py-3 align-top text-center font-medium text-navy whitespace-nowrap">${t.avgPct === null ? '—' : t.total}</td>
+          <td class="px-3 py-3 align-top text-center font-medium text-navy whitespace-nowrap">${t.avgPct === null ? '—' : t.avgPct.toFixed(1) + '%'}</td>
+          <td class="px-3 py-3 align-top text-center whitespace-nowrap">${pos ? ordinal(pos) : '—'}</td>
+          <td class="px-4 py-3 align-top text-navy/70 no-print">
             ${commentByStudent[s.id] ? escapeHtml(commentByStudent[s.id]) : '<span class="text-navy/30">No comment yet</span>'}
           </td>
         </tr>
-      `).join('');
+      `;
+      }).join('');
     }
+
+    document.getElementById('ams-print-btn').addEventListener('click', () => {
+      document.body.classList.add('printing-master');
+      const cleanup = () => { document.body.classList.remove('printing-master'); window.removeEventListener('afterprint', cleanup); };
+      window.addEventListener('afterprint', cleanup);
+      window.print();
+    });
 
     document.getElementById('ams-class').addEventListener('change', loadAdminMasterSheet);
     document.getElementById('ams-session').addEventListener('change', loadAdminMasterSheet);

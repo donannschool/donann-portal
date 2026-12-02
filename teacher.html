@@ -36,6 +36,23 @@
   ::selection { background:#2E6BB8; color:white; }
   .panel { display:none; }
   .panel.active { display:block; }
+
+  /* ---- Print styles: used for "Print master sheet" — only the master
+     sheet table (and its print-only header) is shown, everything else
+     on the page vanishes for that one print job. ---- */
+  #master-print-header { display:none; }
+  @media print {
+    @page { size: A4 landscape; margin: 10mm; }
+    body.printing-master * { visibility: hidden; }
+    body.printing-master #master-print-area,
+    body.printing-master #master-print-area * { visibility: visible; }
+    body.printing-master #master-print-area {
+      position: absolute; inset: 0; width: 100%;
+    }
+    body.printing-master #master-print-header { display: block; }
+    body.printing-master .no-print { display: none !important; }
+    body.printing-master #master-table { font-size: 10px; }
+  }
 </style>
 </head>
 <body class="bg-[#F5F7FA] text-navy-dark font-body min-h-screen">
@@ -113,9 +130,9 @@
         <button data-tab="attendance" class="tab-btn hidden border-b-2 border-transparent px-4 py-3 text-sm font-medium whitespace-nowrap">Attendance</button>
         <button data-tab="signature" class="tab-btn hidden border-b-2 border-transparent px-4 py-3 text-sm font-medium whitespace-nowrap">My Signature</button>
         <button data-tab="quizzes" class="tab-btn hidden border-b-2 border-transparent px-4 py-3 text-sm font-medium whitespace-nowrap">Quizzes</button>
-        <button data-tab="materials" class="tab-btn border-b-2 border-transparent px-4 py-3 text-sm font-medium whitespace-nowrap">Study Materials</button>
-        <button data-tab="projects" class="tab-btn border-b-2 border-transparent px-4 py-3 text-sm font-medium whitespace-nowrap">Projects</button>
-        <button data-tab="compileca" class="tab-btn border-b-2 border-transparent px-4 py-3 text-sm font-medium whitespace-nowrap">Compile CA Scores</button>
+        <button data-tab="materials" class="tab-btn hidden border-b-2 border-transparent px-4 py-3 text-sm font-medium whitespace-nowrap">Study Materials</button>
+        <button data-tab="projects" class="tab-btn hidden border-b-2 border-transparent px-4 py-3 text-sm font-medium whitespace-nowrap">Projects</button>
+        <button data-tab="compileca" class="tab-btn hidden border-b-2 border-transparent px-4 py-3 text-sm font-medium whitespace-nowrap">Compile CA Scores</button>
         <button data-tab="my-queries" class="tab-btn border-b-2 border-transparent px-4 py-3 text-sm font-medium whitespace-nowrap">My Queries</button>
         <button data-tab="my-performance" class="tab-btn border-b-2 border-transparent px-4 py-3 text-sm font-medium whitespace-nowrap">Good Performance</button>
       </nav>
@@ -173,7 +190,7 @@
         <h1 class="font-display text-2xl text-navy mb-1">My Class Master Sheet</h1>
         <p id="masterclass-subtitle" class="text-navy/60 mb-6"></p>
 
-        <div class="flex flex-wrap gap-3 mb-6">
+        <div class="flex flex-wrap gap-3 mb-6 no-print">
           <div id="master-class-wrap" class="hidden">
             <select id="master-class" class="field-input text-sm max-w-[220px]"></select>
           </div>
@@ -181,24 +198,37 @@
           <select id="master-term" class="field-input text-sm max-w-[160px]">
             <option>1st Term</option><option>2nd Term</option><option>3rd Term</option>
           </select>
+          <button type="button" id="master-print-btn" class="ml-auto border border-navy/25 text-navy px-4 py-2 text-sm font-medium hover:bg-navy hover:text-white transition-colors">
+            Print master sheet
+          </button>
         </div>
 
-        <div class="bg-white border border-navy/10 overflow-x-auto">
-          <table class="w-full text-sm min-w-[720px]">
-            <thead class="bg-navy/5 text-navy text-left">
-              <tr>
-                <th class="px-4 py-3 font-medium">Student</th>
-                <th class="px-4 py-3 font-medium">Subjects &amp; scores (read-only)</th>
-                <th class="px-4 py-3 font-medium w-64">Class teacher comment</th>
-                <th id="promotion-col-header" class="hidden px-4 py-3 font-medium w-44">End-of-year standing</th>
-              </tr>
-            </thead>
-            <tbody id="master-rows" class="divide-y divide-navy/10">
-              <tr><td class="px-4 py-6 text-navy/40" colspan="4">Loading class roster…</td></tr>
-            </tbody>
-          </table>
+        <div id="master-print-area">
+          <div class="mb-4" id="master-print-header">
+            <p class="font-display text-xl text-navy" id="master-print-title">Class Master Sheet</p>
+            <p class="text-sm text-navy/60" id="master-print-subtitle"></p>
+          </div>
+
+          <div class="bg-white border border-navy/10 overflow-x-auto">
+            <table class="w-full text-sm" id="master-table">
+              <thead class="bg-navy/5 text-navy text-left">
+                <tr id="master-head-row">
+                  <th class="px-4 py-3 font-medium whitespace-nowrap">Student</th>
+                  <!-- one CA / Exam / Total group per subject, injected by JS -->
+                  <th class="px-4 py-3 font-medium text-center whitespace-nowrap">Total</th>
+                  <th class="px-4 py-3 font-medium text-center whitespace-nowrap">Average %</th>
+                  <th class="px-4 py-3 font-medium text-center whitespace-nowrap">Position</th>
+                  <th class="px-4 py-3 font-medium w-64 no-print">Class teacher comment</th>
+                  <th id="promotion-col-header" class="hidden px-4 py-3 font-medium w-44 no-print">End-of-year standing</th>
+                </tr>
+              </thead>
+              <tbody id="master-rows" class="divide-y divide-navy/10">
+                <tr><td class="px-4 py-6 text-navy/40" colspan="20">Loading class roster…</td></tr>
+              </tbody>
+            </table>
+          </div>
         </div>
-        <p id="master-status" class="hidden text-sm px-3 py-2 border mt-4"></p>
+        <p id="master-status" class="hidden text-sm px-3 py-2 border mt-4 no-print"></p>
       </section>
 
       <!-- ========================================================= -->
@@ -822,9 +852,26 @@
         attendanceTab.classList.add('hidden');
       }
 
-      // 4b. Quizzes tab — only for teachers with at least one JSS 1 – SS 3 assignment.
-      if (typeof qzEligibleAssignments === 'function' && qzEligibleAssignments().length > 0) {
+      // 4b. Secondary-only tabs — Quizzes, Study Materials, Projects and
+      // Compile CA Scores all depend on the online quiz/project mechanism,
+      // which primary school has no equivalent of at all (primary results
+      // stay on the paper Continuous Assessment book). Gated directly on
+      // the teacher's role (set by admin on the staff form), not just on
+      // which classes she's assigned to, so this never misfires for a
+      // teacher who doesn't have an assignment yet.
+      const isSecondaryTeacher = currentStaff.role === 'Secondary Teacher';
+      const secondaryOnlyTabs = ['quizzes', 'materials', 'projects', 'compileca'];
+      secondaryOnlyTabs.forEach(tabKey => {
+        const tabBtn = document.querySelector(`[data-tab="${tabKey}"]`);
+        if (!tabBtn) return;
+        tabBtn.classList.toggle('hidden', !isSecondaryTeacher);
+      });
+      // Quizzes additionally still needs at least one JSS 1 – SS 3
+      // assignment even for a Secondary Teacher (unchanged behaviour).
+      if (isSecondaryTeacher && typeof qzEligibleAssignments === 'function' && qzEligibleAssignments().length > 0) {
         document.querySelector('[data-tab="quizzes"]').classList.remove('hidden');
+      } else {
+        document.querySelector('[data-tab="quizzes"]').classList.add('hidden');
       }
 
       // 5. Signature tab — Principal only.
@@ -1864,12 +1911,19 @@
       const activeClass = getSelectedMasterClass();
       if (!activeClass) return;
       const rowsEl = document.getElementById('master-rows');
-      rowsEl.innerHTML = '<tr><td class="px-4 py-6 text-navy/40" colspan="4">Loading class roster…</td></tr>';
+      const headRow = document.getElementById('master-head-row');
+      rowsEl.innerHTML = '<tr><td class="px-4 py-6 text-navy/40" colspan="20">Loading class roster…</td></tr>';
 
       const sessionId = document.getElementById('master-session').value;
       const term = document.getElementById('master-term').value;
       const isThirdTerm = term === '3rd Term';
       document.getElementById('promotion-col-header').classList.toggle('hidden', !isThirdTerm);
+
+      // Print-only header text (school/session/term/class), shown only
+      // while body.printing-master is set (see printMasterSheet()).
+      const sessionLabel = sessionsCache.find(s => s.id === sessionId)?.session_label || '';
+      document.getElementById('master-print-subtitle').textContent =
+        `${activeClass.className} · ${sessionLabel} · ${term}`;
 
       const { data: students } = await supabaseClient
         .from('students')
@@ -1879,36 +1933,116 @@
         .order('full_name');
 
       if (!students || students.length === 0) {
-        rowsEl.innerHTML = '<tr><td class="px-4 py-6 text-navy/40" colspan="4">No active students in this class.</td></tr>';
+        rowsEl.innerHTML = '<tr><td class="px-4 py-6 text-navy/40" colspan="20">No active students in this class.</td></tr>';
         return;
       }
 
       const studentIds = students.map(s => s.id);
 
+      // Every subject actually linked to this class (not just subjects
+      // someone happens to have scored) so columns stay consistent even
+      // for a student with a missing score in one subject — the cell
+      // just reads "—" rather than the whole subject disappearing.
+      const { data: classSubjectLinks } = await supabaseClient
+        .from('class_subjects')
+        .select('subject_id, subjects(id, subject_name)')
+        .eq('class_id', activeClass.classId);
+      const subjectList = (classSubjectLinks || [])
+        .map(l => l.subjects)
+        .filter(Boolean)
+        .sort((a, b) => (a.subject_name || '').localeCompare(b.subject_name || ''));
+
       const [{ data: scores }, { data: comments }] = await Promise.all([
-        supabaseClient.from('scores').select('student_id, total_score, subjects(subject_name)').in('student_id', studentIds).eq('session_id', sessionId).eq('term', term),
+        supabaseClient.from('scores').select('student_id, subject_id, ca_score, exam_score, total_score').in('student_id', studentIds).eq('session_id', sessionId).eq('term', term),
         supabaseClient.from('class_teacher_comments').select('student_id, comment').in('student_id', studentIds).eq('session_id', sessionId).eq('term', term),
       ]);
 
+      // scoresByStudent[studentId][subjectId] = { ca_score, exam_score, total_score }
       const scoresByStudent = {};
       (scores || []).forEach(s => {
-        (scoresByStudent[s.student_id] = scoresByStudent[s.student_id] || []).push(`${s.subjects?.subject_name}: ${s.total_score ?? '—'}`);
+        if (!scoresByStudent[s.student_id]) scoresByStudent[s.student_id] = {};
+        scoresByStudent[s.student_id][s.subject_id] = s;
       });
       const commentByStudent = {};
       (comments || []).forEach(c => { commentByStudent[c.student_id] = c.comment; });
 
-      rowsEl.innerHTML = students.map(s => `
+      // Build the subject column group header: CA / Exam / Total under
+      // each subject name, matching the layout of the paper master sheet.
+      headRow.querySelectorAll('.subj-col-group').forEach(th => th.remove());
+      const studentTh = headRow.querySelector('th:first-child');
+      subjectList.forEach(subj => {
+        const th = document.createElement('th');
+        th.className = 'subj-col-group px-2 py-3 font-medium text-center whitespace-nowrap border-l border-navy/10';
+        th.innerHTML = `<div class="mb-1">${escapeHtml(subj.subject_name)}</div>
+          <div class="flex gap-2 text-[10px] text-navy/50 font-normal justify-center">
+            <span class="w-7">CA</span><span class="w-7">Exam</span><span class="w-7">Tot</span>
+          </div>`;
+        studentTh.insertAdjacentElement('afterend', th);
+      });
+
+      // Overall total / average % / position per student — computed
+      // from whatever scores exist (missing subjects just aren't counted
+      // toward that student's own total, so a student who legitimately
+      // takes fewer subjects isn't penalised against classmates who take
+      // more; this mirrors how the paper sheet's own totals are derived).
+      const studentTotals = students.map(s => {
+        const mine = subjectList
+          .map(subj => scoresByStudent[s.id]?.[subj.id]?.total_score)
+          .filter(v => v !== undefined && v !== null);
+        const total = mine.reduce((sum, v) => sum + Number(v), 0);
+        const maxPossible = mine.length * 100;
+        const avgPct = maxPossible > 0 ? (total / maxPossible) * 100 : null;
+        return { studentId: s.id, total, avgPct };
+      });
+      // Position: rank by average % descending; students with no scores
+      // at all get no position (nothing to rank them against).
+      const ranked = studentTotals
+        .filter(t => t.avgPct !== null)
+        .slice()
+        .sort((a, b) => b.avgPct - a.avgPct);
+      const positionByStudent = {};
+      ranked.forEach((t, i) => {
+        // Standard competition ranking: equal averages share the same
+        // position (tied 2nd, 2nd, then next is 4th — not 3rd).
+        if (i > 0 && ranked[i - 1].avgPct === t.avgPct) {
+          positionByStudent[t.studentId] = positionByStudent[ranked[i - 1].studentId];
+        } else {
+          positionByStudent[t.studentId] = i + 1;
+        }
+      });
+      const totalsByStudent = {};
+      studentTotals.forEach(t => { totalsByStudent[t.studentId] = t; });
+
+      const ordinal = (n) => {
+        const s = ['th', 'st', 'nd', 'rd'], v = n % 100;
+        return n + (s[(v - 20) % 10] || s[v] || s[0]);
+      };
+
+      rowsEl.innerHTML = students.map(s => {
+        const subjCells = subjectList.map(subj => {
+          const row = scoresByStudent[s.id]?.[subj.id];
+          const ca = row?.ca_score ?? '—', exam = row?.exam_score ?? '—', tot = row?.total_score ?? '—';
+          return `<td class="px-2 py-3 align-top text-center border-l border-navy/10">
+            <div class="flex gap-2 justify-center text-navy/80">
+              <span class="w-7">${escapeHtml(String(ca))}</span><span class="w-7">${escapeHtml(String(exam))}</span><span class="w-7 font-medium text-navy">${escapeHtml(String(tot))}</span>
+            </div>
+          </td>`;
+        }).join('');
+
+        const t = totalsByStudent[s.id];
+        const pos = positionByStudent[s.id];
+
+        return `
         <tr data-student-id="${s.id}">
           <td class="px-4 py-3 align-top font-medium text-navy whitespace-nowrap">${escapeHtml(s.full_name)}</td>
-          <td class="px-4 py-3 align-top text-navy/70">
-            ${(scoresByStudent[s.id] || []).length
-              ? `<div class="flex flex-wrap gap-x-3 gap-y-1">${scoresByStudent[s.id].map(t => `<span>${escapeHtml(t)}</span>`).join('')}</div>`
-              : '<span class="text-navy/30">No scores yet</span>'}
-          </td>
-          <td class="px-4 py-3 align-top">
+          ${subjCells}
+          <td class="px-3 py-3 align-top text-center font-medium text-navy whitespace-nowrap">${t.avgPct === null ? '—' : t.total}</td>
+          <td class="px-3 py-3 align-top text-center font-medium text-navy whitespace-nowrap">${t.avgPct === null ? '—' : t.avgPct.toFixed(1) + '%'}</td>
+          <td class="px-3 py-3 align-top text-center whitespace-nowrap">${pos ? ordinal(pos) : '—'}</td>
+          <td class="px-4 py-3 align-top no-print">
             <textarea class="comment-input field-input" rows="2" placeholder="Term review…">${escapeHtml(commentByStudent[s.id] || '')}</textarea>
           </td>
-          <td class="px-4 py-3 align-top ${isThirdTerm ? '' : 'hidden'} promotion-cell">
+          <td class="px-4 py-3 align-top no-print ${isThirdTerm ? '' : 'hidden'} promotion-cell">
             <select class="promotion-select field-input">
               <option value="">No change yet</option>
               <option value="Promoted">Promoted</option>
@@ -1917,13 +2051,25 @@
             </select>
           </td>
         </tr>
-      `).join('');
+      `;
+      }).join('');
 
       rowsEl.querySelectorAll('.promotion-cell').forEach(td => td.classList.toggle('hidden', !isThirdTerm));
 
       // Attach a small "Save" affordance per row via blur/change, batched with a single Save button below
       renderMasterSaveBar(sessionId, term, isThirdTerm);
     }
+
+    // "Print master sheet" — toggles a body class the print CSS keys off
+    // of, so only #master-print-area is shown for this one print job,
+    // then removes it right after (works whether the user prints or
+    // cancels, since afterprint always fires).
+    document.getElementById('master-print-btn').addEventListener('click', () => {
+      document.body.classList.add('printing-master');
+      const cleanup = () => { document.body.classList.remove('printing-master'); window.removeEventListener('afterprint', cleanup); };
+      window.addEventListener('afterprint', cleanup);
+      window.print();
+    });
 
     function renderMasterSaveBar(sessionId, term, isThirdTerm) {
       let bar = document.getElementById('master-save-bar');
