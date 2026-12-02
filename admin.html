@@ -864,7 +864,7 @@
                 <thead class="bg-navy/5 text-navy text-left">
                   <tr id="ams-head-row">
                     <th class="sticky-student-col px-4 py-3 font-medium whitespace-nowrap bg-navy/5">Student</th>
-                    <th class="px-4 py-3 font-medium text-center whitespace-nowrap">Total</th>
+                    <th id="ams-total-th" class="px-4 py-3 font-medium text-center whitespace-nowrap">Total</th>
                     <th class="px-4 py-3 font-medium text-center whitespace-nowrap">Average %</th>
                     <th class="px-4 py-3 font-medium text-center whitespace-nowrap">Position</th>
                     <th class="px-4 py-3 font-medium w-96 no-print">Class teacher comment</th>
@@ -4593,7 +4593,7 @@
       (comments || []).forEach(c => { commentByStudent[c.student_id] = c.comment; });
 
       headRow.querySelectorAll('.subj-col-group').forEach(th => th.remove());
-      const studentTh = headRow.querySelector('th:first-child');
+      const totalTh = document.getElementById('ams-total-th');
       subjectList.forEach(subj => {
         const th = document.createElement('th');
         th.className = 'subj-col-group px-2 py-3 font-medium text-center whitespace-nowrap border-l border-navy/10';
@@ -4601,7 +4601,7 @@
           <div class="flex gap-2 text-[10px] text-navy/50 font-normal justify-center">
             <span class="w-9">CA/40</span><span class="w-9">Exam/60</span><span class="w-9">Tot/100</span>
           </div>`;
-        studentTh.insertAdjacentElement('afterend', th);
+        totalTh.insertAdjacentElement('beforebegin', th);
       });
 
       const studentTotals = students.map(s => {
