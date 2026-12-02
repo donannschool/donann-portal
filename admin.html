@@ -12,6 +12,11 @@
 
 <!-- Supabase client SDK -->
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+<!-- jsPDF + autoTable: generates the downloadable master-sheet PDF
+     client-side, as one landscape page sized to fit every subject
+     column, so nothing is clipped the way browser Print was. -->
+<script src="https://cdn.jsdelivr.net/npm/jspdf@2.5.2/dist/jspdf.umd.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/jspdf-autotable@3.8.2/dist/jspdf.plugin.autotable.min.js"></script>
 
 <style type="text/tailwindcss">
   @theme {
@@ -40,20 +45,8 @@
   .modal-enter { animation: slideUp .25s ease-out both; }
   .toggle-dot { transition: transform .15s ease; }
 
-  /* ---- Print styles for "Print master sheet" on the View Master Sheet panel ---- */
-  #ams-print-header { display:none; }
-  @media print {
-    @page { size: A4 landscape; margin: 10mm; }
-    body.printing-master * { visibility: hidden; }
-    body.printing-master #ams-print-area,
-    body.printing-master #ams-print-area * { visibility: visible; }
-    body.printing-master #ams-print-area {
-      position: absolute; inset: 0; width: 100%;
-    }
-    body.printing-master #ams-print-header { display: block; }
-    body.printing-master .no-print { display: none !important; }
-    body.printing-master #ams-table { font-size: 10px; }
-  }
+  /* ams-print-header now renders inline on-screen too (class teacher
+     name), so it's no longer print-only/hidden by default. */
 </style>
 </head>
 <body class="bg-[#F5F7FA] text-navy-dark font-body">
@@ -820,15 +813,18 @@
                 <option>1st Term</option><option>2nd Term</option><option>3rd Term</option>
               </select>
             </div>
-            <button type="button" id="ams-print-btn" class="border border-navy/25 text-navy px-4 py-2 text-sm font-medium hover:bg-navy hover:text-white transition-colors">
-              Print master sheet
+            <button type="button" id="ams-download-btn" class="bg-navy text-white px-4 py-2 text-sm font-medium hover:bg-navy-dark transition-colors">
+              Download master sheet (PDF)
             </button>
           </div>
 
           <div id="ams-print-area">
-            <div class="mb-4" id="ams-print-header">
-              <p class="font-display text-xl text-navy" id="ams-print-title">Class Master Sheet</p>
-              <p class="text-sm text-navy/60" id="ams-print-subtitle"></p>
+            <div class="mb-4 flex items-start justify-between gap-4" id="ams-print-header">
+              <div>
+                <p class="font-display text-xl text-navy" id="ams-print-title">Class Master Sheet</p>
+                <p class="text-sm text-navy/60" id="ams-print-subtitle"></p>
+              </div>
+              <p class="text-sm text-navy/70 text-right" id="ams-print-classteacher"></p>
             </div>
 
             <div class="bg-white border border-navy/10 overflow-x-auto">
@@ -839,7 +835,7 @@
                     <th class="px-4 py-3 font-medium text-center whitespace-nowrap">Total</th>
                     <th class="px-4 py-3 font-medium text-center whitespace-nowrap">Average %</th>
                     <th class="px-4 py-3 font-medium text-center whitespace-nowrap">Position</th>
-                    <th class="px-4 py-3 font-medium w-72 no-print">Class teacher comment</th>
+                    <th class="px-4 py-3 font-medium w-96 no-print">Class teacher comment</th>
                   </tr>
                 </thead>
                 <tbody id="ams-rows" class="divide-y divide-navy/10">
@@ -4507,6 +4503,18 @@
       const sessionLabel = document.getElementById('ams-session').selectedOptions[0]?.textContent || '';
       document.getElementById('ams-print-subtitle').textContent = `${classLabel} · ${sessionLabel} · ${term}`;
 
+      // Admin is viewing someone else's class, so (unlike the teacher's
+      // own master sheet) the class teacher's name has to be looked up —
+      // a class can have more than one class teacher (e.g. shared Crèche
+      // coverage), so all of them are shown if so.
+      const { data: classTeacherRows } = await supabaseClient
+        .from('staff_class_teacher')
+        .select('staff(full_name)')
+        .eq('class_id', classId);
+      const classTeacherNames = (classTeacherRows || []).map(r => r.staff?.full_name).filter(Boolean);
+      document.getElementById('ams-print-classteacher').textContent =
+        classTeacherNames.length ? `Class teacher: ${classTeacherNames.join(', ')}` : '';
+
       const { data: students } = await supabaseClient
         .from('students')
         .select('id, full_name')
@@ -4552,7 +4560,7 @@
         th.className = 'subj-col-group px-2 py-3 font-medium text-center whitespace-nowrap border-l border-navy/10';
         th.innerHTML = `<div class="mb-1">${escapeHtml(subj.subject_name)}</div>
           <div class="flex gap-2 text-[10px] text-navy/50 font-normal justify-center">
-            <span class="w-7">CA</span><span class="w-7">Exam</span><span class="w-7">Tot</span>
+            <span class="w-9">CA/40</span><span class="w-9">Exam/60</span><span class="w-9">Tot/100</span>
           </div>`;
         studentTh.insertAdjacentElement('afterend', th);
       });
@@ -4589,7 +4597,7 @@
           const ca = row?.ca_score ?? '—', exam = row?.exam_score ?? '—', tot = row?.total_score ?? '—';
           return `<td class="px-2 py-3 align-top text-center border-l border-navy/10">
             <div class="flex gap-2 justify-center text-navy/80">
-              <span class="w-7">${escapeHtml(String(ca))}</span><span class="w-7">${escapeHtml(String(exam))}</span><span class="w-7 font-medium text-navy">${escapeHtml(String(tot))}</span>
+              <span class="w-9">${escapeHtml(String(ca))}</span><span class="w-9">${escapeHtml(String(exam))}</span><span class="w-9 font-medium text-navy">${escapeHtml(String(tot))}</span>
             </div>
           </td>`;
         }).join('');
@@ -4610,14 +4618,77 @@
         </tr>
       `;
       }).join('');
-    }
 
-    document.getElementById('ams-print-btn').addEventListener('click', () => {
-      document.body.classList.add('printing-master');
-      const cleanup = () => { document.body.classList.remove('printing-master'); window.removeEventListener('afterprint', cleanup); };
-      window.addEventListener('afterprint', cleanup);
-      window.print();
-    });
+      // Stash everything the PDF download needs.
+      lastAmsData = {
+        className: classLabel, sessionLabel, term,
+        classTeacherName: classTeacherNames.length ? classTeacherNames.join(', ') : '—',
+        subjectList, students, scoresByStudent, totalsByStudent, positionByStudent, ordinal,
+      };
+    }
+    let lastAmsData = null;
+
+    // "Download master sheet (PDF)" — same approach as the teacher-facing
+    // version: one landscape PDF page sized to fit every subject column.
+    function downloadAdminMasterSheetPdf() {
+      const d = lastAmsData;
+      if (!d) return;
+      const { jsPDF } = window.jspdf;
+
+      const studentColW = 42, numColW = 11, summaryColW = 18;
+      const tableWidth = studentColW + d.subjectList.length * (numColW * 3) + summaryColW * 3;
+      const pageWidth = Math.max(297, tableWidth + 20);
+      const doc = new jsPDF({ orientation: 'landscape', unit: 'mm', format: [pageWidth, 210] });
+
+      doc.setFont('helvetica', 'bold');
+      doc.setFontSize(14);
+      doc.text('Class Master Sheet', 10, 12);
+      doc.setFont('helvetica', 'normal');
+      doc.setFontSize(9);
+      doc.text(`${d.className} · ${d.sessionLabel} · ${d.term}`, 10, 18);
+      doc.text(`Class teacher: ${d.classTeacherName}`, pageWidth - 10, 18, { align: 'right' });
+
+      const headerRow1 = [{ content: 'Student', rowSpan: 2, styles: { valign: 'middle' } }];
+      const headerRow2 = [];
+      d.subjectList.forEach(subj => {
+        headerRow1.push({ content: subj.subject_name, colSpan: 3, styles: { halign: 'center' } });
+        headerRow2.push({ content: 'CA/40', styles: { fontSize: 6 } });
+        headerRow2.push({ content: 'Exam/60', styles: { fontSize: 6 } });
+        headerRow2.push({ content: 'Tot/100', styles: { fontSize: 6 } });
+      });
+      ['Total', 'Average %', 'Position'].forEach(label => {
+        headerRow1.push({ content: label, rowSpan: 2, styles: { valign: 'middle', halign: 'center' } });
+      });
+
+      const body = d.students.map(s => {
+        const row = [s.full_name];
+        d.subjectList.forEach(subj => {
+          const sc = d.scoresByStudent[s.id]?.[subj.id];
+          row.push(sc?.ca_score ?? '—', sc?.exam_score ?? '—', sc?.total_score ?? '—');
+        });
+        const t = d.totalsByStudent[s.id];
+        const pos = d.positionByStudent[s.id];
+        row.push(t.avgPct === null ? '—' : String(t.total));
+        row.push(t.avgPct === null ? '—' : t.avgPct.toFixed(1) + '%');
+        row.push(pos ? d.ordinal(pos) : '—');
+        return row;
+      });
+
+      doc.autoTable({
+        startY: 22,
+        head: [headerRow1, headerRow2],
+        body,
+        theme: 'grid',
+        styles: { fontSize: 8, cellPadding: 1.5, halign: 'center' },
+        headStyles: { fillColor: [27, 58, 107], textColor: 255, fontSize: 8 },
+        columnStyles: { 0: { halign: 'left', cellWidth: studentColW, fontStyle: 'bold' } },
+        margin: { left: 10, right: 10 },
+      });
+
+      const fileSafe = (s) => String(s).replace(/[^\w\-]+/g, '_');
+      doc.save(`Master_Sheet_${fileSafe(d.className)}_${fileSafe(d.term)}_${fileSafe(d.sessionLabel)}.pdf`);
+    }
+    document.getElementById('ams-download-btn').addEventListener('click', downloadAdminMasterSheetPdf);
 
     document.getElementById('ams-class').addEventListener('change', loadAdminMasterSheet);
     document.getElementById('ams-session').addEventListener('change', loadAdminMasterSheet);
