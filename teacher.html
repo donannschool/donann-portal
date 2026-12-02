@@ -2013,7 +2013,11 @@
       // Build the subject column group header: CA / Exam / Total under
       // each subject name, matching the layout of the paper master sheet.
       headRow.querySelectorAll('.subj-col-group').forEach(th => th.remove());
-      const studentTh = headRow.querySelector('th:first-child');
+      // Insert subject headers before the Total/Average/Position columns
+      // (the last 4 th elements in the row). Using insertAdjacentElement
+      // 'afterend' on the student column would reverse the order because
+      // each new th lands at position 2, pushing the previous ones right.
+      const totalTh = headRow.querySelector('th:nth-last-child(4)'); // the "Total" th
       subjectList.forEach(subj => {
         const th = document.createElement('th');
         th.className = 'subj-col-group px-2 py-3 font-medium text-center whitespace-nowrap border-l border-navy/10';
@@ -2023,7 +2027,7 @@
           <div class="flex gap-2 text-[10px] text-navy/50 font-normal justify-center">
             <span class="w-9">CA/40</span><span class="w-9">Exam/60</span><span class="w-9">Tot/100</span>
           </div>`;
-        studentTh.insertAdjacentElement('afterend', th);
+        totalTh.insertAdjacentElement('beforebegin', th);
       });
 
       // Overall total / average % / position per student — computed
@@ -2068,9 +2072,13 @@
         const subjCells = subjectList.map(subj => {
           const row = scoresByStudent[s.id]?.[subj.id];
           const ca = row?.ca_score ?? '—', exam = row?.exam_score ?? '—', tot = row?.total_score ?? '—';
+          // Red text for scores below threshold: CA<20, Exam<30, Total<50
+          const caClass  = (ca  !== '—' && Number(ca)  < 20) ? 'text-red-600 font-semibold' : 'text-navy/80';
+          const examClass= (exam!== '—' && Number(exam)< 30) ? 'text-red-600 font-semibold' : 'text-navy/80';
+          const totClass = (tot !== '—' && Number(tot) < 50) ? 'text-red-600 font-semibold' : 'text-navy font-medium';
           return `<td class="px-2 py-3 align-top text-center border-l border-navy/10">
-            <div class="flex gap-2 justify-center text-navy/80">
-              <span class="w-9">${escapeHtml(String(ca))}</span><span class="w-9">${escapeHtml(String(exam))}</span><span class="w-9 font-medium text-navy">${escapeHtml(String(tot))}</span>
+            <div class="flex gap-2 justify-center">
+              <span class="w-9 ${caClass}">${escapeHtml(String(ca))}</span><span class="w-9 ${examClass}">${escapeHtml(String(exam))}</span><span class="w-9 ${totClass}">${escapeHtml(String(tot))}</span>
             </div>
           </td>`;
         }).join('');
