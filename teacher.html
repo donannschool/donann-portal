@@ -2151,23 +2151,21 @@
         // least one subject is scored, the average reflects every
         // expected subject, scored or not.
         const avgPct = (maxPossible > 0 && mine.length > 0) ? (total / maxPossible) * 100 : null;
-        return { studentId: s.id, total, avgPct };
+        return { studentId: s.id, total, avgPct, fullName: s.full_name };
       });
       // Position: rank by average % descending; students with no scores
-      // at all get no position (nothing to rank them against).
+      // at all get no position (nothing to rank them against). Every
+      // student gets their own distinct position — two students with the
+      // exact same average are NOT given the same position (no shared
+      // "2nd place"); ties are broken alphabetically by name so the
+      // ordering is still deterministic and reproducible.
       const ranked = studentTotals
         .filter(t => t.avgPct !== null)
         .slice()
-        .sort((a, b) => b.avgPct - a.avgPct);
+        .sort((a, b) => b.avgPct - a.avgPct || a.fullName.localeCompare(b.fullName));
       const positionByStudent = {};
       ranked.forEach((t, i) => {
-        // Standard competition ranking: equal averages share the same
-        // position (tied 2nd, 2nd, then next is 4th — not 3rd).
-        if (i > 0 && ranked[i - 1].avgPct === t.avgPct) {
-          positionByStudent[t.studentId] = positionByStudent[ranked[i - 1].studentId];
-        } else {
-          positionByStudent[t.studentId] = i + 1;
-        }
+        positionByStudent[t.studentId] = i + 1;
       });
       const totalsByStudent = {};
       studentTotals.forEach(t => { totalsByStudent[t.studentId] = t; });
