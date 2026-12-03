@@ -2038,17 +2038,27 @@
       // whether her students can already see this term's result.
       const statusBanner = document.getElementById('master-approval-status');
       const printApprovalEl = document.getElementById('master-print-approval');
-      const { data: approvalRow } = await supabaseClient
-        .from('master_sheet_approvals')
-        .select('approved_at')
-        .eq('class_id', activeClass.classId).eq('session_id', sessionId).eq('term', term)
-        .maybeSingle();
+      // The Academic Admin's name and signature for the approval block —
+      // same staff row (role = 'Principal') the Admin Dashboard's own
+      // master sheet PDF already signs with, so once that person uploads
+      // their signature once (in Admin Dashboard → My Signature), it
+      // automatically appears here too — nothing to re-upload per class.
+      const [{ data: approvalRow }, { data: principalRow }] = await Promise.all([
+        supabaseClient.from('master_sheet_approvals')
+          .select('approved_at')
+          .eq('class_id', activeClass.classId).eq('session_id', sessionId).eq('term', term)
+          .maybeSingle(),
+        supabaseClient.from('staff').select('full_name, signature_url')
+          .eq('role', 'Principal').eq('status', 'Active')
+          .order('created_at', { ascending: true }).limit(1).maybeSingle(),
+      ]);
+      const academicAdminName = principalRow?.full_name || 'the Academic Admin';
       statusBanner.classList.remove('hidden');
       if (approvalRow) {
         const when = new Date(approvalRow.approved_at).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric' });
         statusBanner.className = 'mb-4 p-3 border border-emerald-200 bg-emerald-50 text-sm text-emerald-800 no-print';
-        statusBanner.textContent = `Approved on ${when}. Cleared students in this class can see this term's result.`;
-        printApprovalEl.innerHTML = `<span class="font-medium text-emerald-700">✓ Approved</span><br>${when}`;
+        statusBanner.textContent = `Approved by ${academicAdminName} on ${when}. Cleared students in this class can see this term's result.`;
+        printApprovalEl.innerHTML = `<span class="font-medium text-emerald-700">✓ Approved</span><br>${escapeHtml(academicAdminName)} · ${when}`;
       } else {
         statusBanner.className = 'mb-4 p-3 border border-amber-200 bg-amber-50 text-sm text-amber-800 no-print';
         statusBanner.textContent = 'Not yet approved by the Academic Admin — students cannot see this term\'s result yet.';
@@ -2236,6 +2246,7 @@
         className: activeClass.className, sessionLabel, term,
         classTeacherName: currentStaff.full_name,
         approvedAt: approvalRow?.approved_at || null,
+        academicAdminName, signatureUrl: principalRow?.signature_url || null,
         subjectList, students, scoresByStudent, totalsByStudent, positionByStudent, ordinal,
         examOnly,
       };
@@ -2267,6 +2278,82 @@
     // "Download master sheet (PDF)" — builds one landscape PDF page sized
     // to fit every subject column (CA/Exam/Total), so nothing is clipped
     // the way the browser's own Print dialog clipped columns off-screen.
+    // Loads any image URL (e.g. the Academic Admin's signature) as a data
+    // URL so jsPDF can embed it. Returns { dataUrl, format } or null if it
+    // cannot be loaded, in which case the PDF just leaves a blank line to
+    // sign on instead of failing.
+    async function loadImageForPdf(url) {
+      if (!url) return null;
+      try {
+        const res = await fetch(url, { mode: 'cors' });
+        if (!res.ok) return null;
+        const blob = await res.blob();
+        const dataUrl = await new Promise((resolve) => {
+          const r = new FileReader();
+          r.onload = () => resolve(r.result);
+          r.onerror = () => resolve('');
+          r.readAsDataURL(blob);
+        });
+        if (!dataUrl) return null;
+        const format = /^data:image\/jpe?g/i.test(dataUrl) ? 'JPEG' : 'PNG';
+        return { dataUrl, format };
+      } catch { return null; }
+    }
+
+    // Official footer: a left signing block for the Academic Admin (date,
+    // "Approved by:" caption, their uploaded signature image once this
+    // sheet is actually approved, their typed name, and an "Academic
+    // Admin" caption), and a right block simply naming the Class Teacher.
+    // The signature is pulled from whatever the Academic Admin has saved
+    // in Admin Dashboard → My Signature — nothing to re-upload per sheet,
+    // it just appears automatically the moment the sheet is approved.
+    function drawApprovalBlock(doc, pageWidth, d, sig) {
+      const pageH = doc.internal.pageSize.getHeight();
+      let y = (doc.lastAutoTable?.finalY || 40) + 14;
+      if (y + 30 > pageH - 8) { doc.addPage(); y = 20; }
+      doc.setDrawColor(0, 0, 0);
+      doc.setTextColor(0, 0, 0);
+
+      // ---- Left: Academic Admin approval ----
+      const leftX = 10;
+      doc.setFont('helvetica', 'normal');
+      doc.setFontSize(8);
+      const dateText = d.approvedAt
+        ? `Date: ${new Date(d.approvedAt).toLocaleDateString('en-GB', { day: 'numeric', month: 'long', year: 'numeric' })}`
+        : 'Date: ________________________';
+      doc.text(dateText, leftX, y);
+      doc.text('Approved by:', leftX, y + 14);
+      if (d.approvedAt && sig) {
+        try { doc.addImage(sig.dataUrl, sig.format, leftX + 26, y + 2, 45, 14); } catch { /* skip image */ }
+      }
+      doc.setLineWidth(0.3);
+      doc.line(leftX + 26, y + 14, leftX + 86, y + 14);
+      doc.setFont('helvetica', 'bold');
+      doc.setFontSize(9);
+      doc.text(d.academicAdminName || 'Academic Admin', leftX + 26, y + 19);
+      doc.setFont('helvetica', 'normal');
+      doc.setFontSize(8);
+      if (d.approvedAt) {
+        doc.text('Academic Admin', leftX + 26, y + 23.5);
+      } else {
+        doc.setTextColor(180, 83, 9);
+        doc.text('Not yet approved', leftX + 26, y + 23.5);
+        doc.setTextColor(0, 0, 0);
+      }
+
+      // ---- Right: Class Teacher (typed name only, no signature needed —
+      // she's already the one signed in to produce this sheet) ----
+      const rightBoxW = 70;
+      const rightX = pageWidth - 10 - rightBoxW;
+      doc.setFont('helvetica', 'normal');
+      doc.setFontSize(8);
+      doc.text('Class Teacher:', rightX, y + 14);
+      doc.line(rightX + 28, y + 14, rightX + rightBoxW, y + 14);
+      doc.setFont('helvetica', 'bold');
+      doc.setFontSize(9);
+      doc.text(d.classTeacherName || '—', rightX + 28, y + 19);
+    }
+
     async function downloadMasterSheetPdf() {
       const d = lastMasterSheetData;
       if (!d) return;
@@ -2302,7 +2389,7 @@
       if (d.approvedAt) {
         const when = new Date(d.approvedAt).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric' });
         doc.setTextColor(6, 95, 70);
-        doc.text(`✓ Approved by Academic Admin · ${when}`, pageWidth - 10, 18, { align: 'right' });
+        doc.text(`Approved by ${d.academicAdminName || 'Academic Admin'} (Academic Admin) · ${when}`, pageWidth - 10, 18, { align: 'right' });
         doc.setTextColor(0, 0, 0);
       } else {
         doc.setTextColor(180, 83, 9);
@@ -2359,6 +2446,9 @@
         columnStyles: { 0: { halign: 'left', cellWidth: studentColW, fontStyle: 'bold' } },
         margin: { left: 10, right: 10 },
       });
+
+      const sig = await loadImageForPdf(d.signatureUrl);
+      drawApprovalBlock(doc, pageWidth, d, sig);
 
       const fileSafe = (s) => String(s).replace(/[^\w\-]+/g, '_');
       doc.save(`Master_Sheet_${fileSafe(d.className)}_${fileSafe(d.term)}_${fileSafe(d.sessionLabel)}.pdf`);
