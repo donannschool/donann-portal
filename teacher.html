@@ -2057,7 +2057,7 @@
 
       const { data: students } = await supabaseClient
         .from('students')
-        .select('id, full_name')
+        .select('id, full_name, departments(department_name)')
         .eq('current_class_id', activeClass.classId)
         .eq('is_active', true)
         .order('full_name');
@@ -2075,7 +2075,7 @@
       // just reads "—" rather than the whole subject disappearing.
       const { data: classSubjectLinks } = await supabaseClient
         .from('class_subjects')
-        .select('subject_id, subjects(id, subject_name)')
+        .select('subject_id, subjects(id, subject_name, department)')
         .eq('class_id', activeClass.classId);
       const subjectList = (classSubjectLinks || [])
         .map(l => l.subjects)
@@ -2127,18 +2127,30 @@
         totalTh.insertAdjacentElement('beforebegin', th);
       });
 
-      // Overall total / average % / position per student — computed
-      // from whatever scores exist (missing subjects just aren't counted
-      // toward that student's own total, so a student who legitimately
-      // takes fewer subjects isn't penalised against classmates who take
-      // more; this mirrors how the paper sheet's own totals are derived).
+      // Overall total / average % / position per student — average is
+      // the student's total score divided by the full obtainable score
+      // across every subject THEY are actually expected to take (every
+      // "General" subject linked to the class, plus their own department's
+      // electives if this is an SS class with departments), not just the
+      // subjects they happen to already have a score in. A student who
+      // missed several exams must show a correspondingly low average,
+      // not be scored as if the missed subjects don't exist — a subject
+      // the student isn't expected to take at all (a different
+      // department's elective) is still correctly left out entirely.
       const studentTotals = students.map(s => {
-        const mine = subjectList
+        const studentDept = s.departments?.department_name || 'General';
+        const expectedSubjects = subjectList.filter(subj =>
+          (subj.department || 'General') === 'General' || subj.department === studentDept);
+        const mine = expectedSubjects
           .map(subj => scoresByStudent[s.id]?.[subj.id]?.total_score)
           .filter(v => v !== undefined && v !== null);
         const total = mine.reduce((sum, v) => sum + Number(v), 0);
-        const maxPossible = mine.length * 100;
-        const avgPct = maxPossible > 0 ? (total / maxPossible) * 100 : null;
+        const maxPossible = expectedSubjects.length * 100;
+        // No score entered anywhere yet for this student → leave
+        // unranked ("—") rather than claiming a 0% average; once at
+        // least one subject is scored, the average reflects every
+        // expected subject, scored or not.
+        const avgPct = (maxPossible > 0 && mine.length > 0) ? (total / maxPossible) * 100 : null;
         return { studentId: s.id, total, avgPct };
       });
       // Position: rank by average % descending; students with no scores
