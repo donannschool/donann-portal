@@ -4784,35 +4784,58 @@
       }
     }
 
-    // Official footer: Academic Admin name, signature and approval date.
-    // The signature is only printed once the sheet is approved.
+    // Official footer: a left signing block for the Academic Admin (date,
+    // "Approved by:" caption, their uploaded signature image once this
+    // sheet is actually approved, their typed name, and an "Academic
+    // Admin" caption), and a right block simply naming the Class Teacher.
+    // The signature is pulled from whatever the Academic Admin has saved
+    // in Admin Dashboard → My Signature — nothing to re-upload per sheet,
+    // it just appears automatically the moment the sheet is approved.
     function drawApprovalBlock(doc, pageWidth, d, sig) {
       const pageH = doc.internal.pageSize.getHeight();
-      let y = (doc.lastAutoTable?.finalY || 40) + 12;
-      if (y + 40 > pageH - 8) { doc.addPage(); y = 20; }
-      const right = pageWidth - 10;
-      const boxW = 70, x0 = right - boxW;
+      let y = (doc.lastAutoTable?.finalY || 40) + 14;
+      if (y + 30 > pageH - 8) { doc.addPage(); y = 20; }
       doc.setDrawColor(0, 0, 0);
       doc.setTextColor(0, 0, 0);
-      if (d.approvedAt && sig) {
-        try { doc.addImage(sig.dataUrl, sig.format, x0 + 10, y, 50, 16); } catch { /* skip image */ }
-      }
-      doc.setLineWidth(0.3);
-      doc.line(x0, y + 18, right, y + 18);
-      doc.setFont('helvetica', 'bold');
-      doc.setFontSize(9);
-      doc.text(d.academicAdminName || 'Academic Admin', x0 + boxW / 2, y + 23, { align: 'center' });
+
+      // ---- Left: Academic Admin approval ----
+      const leftX = 10;
       doc.setFont('helvetica', 'normal');
       doc.setFontSize(8);
-      doc.text('Academic Admin', x0 + boxW / 2, y + 27.5, { align: 'center' });
+      const dateText = d.approvedAt
+        ? `Date: ${new Date(d.approvedAt).toLocaleDateString('en-GB', { day: 'numeric', month: 'long', year: 'numeric' })}`
+        : 'Date: ________________________';
+      doc.text(dateText, leftX, y);
+      doc.text('Approved by:', leftX, y + 14);
+      if (d.approvedAt && sig) {
+        try { doc.addImage(sig.dataUrl, sig.format, leftX + 26, y + 2, 45, 14); } catch { /* skip image */ }
+      }
+      doc.setLineWidth(0.3);
+      doc.line(leftX + 26, y + 14, leftX + 86, y + 14);
+      doc.setFont('helvetica', 'bold');
+      doc.setFontSize(9);
+      doc.text(d.academicAdminName || 'Academic Admin', leftX + 26, y + 19);
+      doc.setFont('helvetica', 'normal');
+      doc.setFontSize(8);
       if (d.approvedAt) {
-        const full = new Date(d.approvedAt).toLocaleDateString('en-GB', { day: 'numeric', month: 'long', year: 'numeric' });
-        doc.text(`Date approved: ${full}`, x0 + boxW / 2, y + 32, { align: 'center' });
+        doc.text('Academic Admin', leftX + 26, y + 23.5);
       } else {
         doc.setTextColor(180, 83, 9);
-        doc.text('Not yet approved', x0 + boxW / 2, y + 32, { align: 'center' });
+        doc.text('Not yet approved', leftX + 26, y + 23.5);
         doc.setTextColor(0, 0, 0);
       }
+
+      // ---- Right: Class Teacher (typed name only, no signature needed —
+      // she's already the one signed in to produce this sheet) ----
+      const rightBoxW = 70;
+      const rightX = pageWidth - 10 - rightBoxW;
+      doc.setFont('helvetica', 'normal');
+      doc.setFontSize(8);
+      doc.text('Class Teacher:', rightX, y + 14);
+      doc.line(rightX + 28, y + 14, rightX + rightBoxW, y + 14);
+      doc.setFont('helvetica', 'bold');
+      doc.setFontSize(9);
+      doc.text(d.classTeacherName || '—', rightX + 28, y + 19);
     }
 
     // "Download master sheet (PDF)" — one landscape PDF page sized to
