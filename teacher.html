@@ -165,7 +165,7 @@
           <div class="px-6 py-4 border-b border-navy/10 flex flex-wrap items-center justify-between gap-3">
             <div>
               <p id="scoring-title" class="font-display text-lg text-navy"></p>
-              <p class="text-sm text-navy/50">CA is out of 40, Exam is out of 60. Term totals calculate automatically.</p>
+              <p id="scoring-subtitle" class="text-sm text-navy/50">CA is out of 40, Exam is out of 60. Term totals calculate automatically.</p>
             </div>
             <div class="flex gap-2">
               <select id="scoring-session" class="field-input text-sm"></select>
@@ -675,6 +675,17 @@
     }
 
     // =================================================================
+    // EXAM-ONLY (no CA) CLASSES — Crèche, KG 1, KG 2 and Nursery 1 take
+    // a single exam out of 100 instead of CA(40)+Exam(60)=Total(100).
+    // Matching is done on the uppercased class name so it tolerates the
+    // same label variants used elsewhere in the app (e.g. "Crèche"/"CRECHE").
+    // =================================================================
+    const EXAM_ONLY_CLASSES = ['CRECHE', 'KG 1', 'KG 2', 'NURSERY 1'];
+    function isExamOnlyClass(className) {
+      return EXAM_ONLY_CLASSES.includes(String(className || '').trim().toUpperCase());
+    }
+
+    // =================================================================
     // STATE
     // =================================================================
     let currentStaff = null;        // row from `staff` table
@@ -1032,6 +1043,9 @@
 
       document.getElementById('scoring-panel').classList.remove('hidden');
       document.getElementById('scoring-title').textContent = `${assignment.subjectName} — ${assignment.className}`;
+      document.getElementById('scoring-subtitle').textContent = isExamOnlyClass(assignment.className)
+        ? 'This class takes a single exam out of 100 — there is no CA component. The exam score is the term total.'
+        : 'CA is out of 40, Exam is out of 60. Term totals calculate automatically.';
       await loadScoringRoster();
     }
 
@@ -1079,8 +1093,25 @@
       const scoreMap = {};
       (existingScores || []).forEach(s => { scoreMap[s.student_id] = s; });
 
+      // Crèche, KG 1, KG 2 and Nursery 1 take a single exam out of 100 —
+      // no CA column at all, and the exam score IS the term total.
+      const examOnly = isExamOnlyClass(activeAssignment.className);
+
       rowsEl.innerHTML = students.map(s => {
         const existing = scoreMap[s.id] || {};
+        if (examOnly) {
+          return `
+            <div class="px-6 py-4 grid grid-cols-[1fr_auto] items-center gap-4" data-student-id="${s.id}">
+              <p class="text-navy font-medium truncate">${escapeHtml(s.full_name)}</p>
+              <div class="flex items-center gap-1">
+                <input type="number" min="0" max="100" placeholder="Exam"
+                       value="${existing.exam_score ?? ''}"
+                       class="score-input exam-input w-16" data-max="100">
+                <span class="text-navy/30 text-xs">/100</span>
+              </div>
+            </div>
+          `;
+        }
         return `
           <div class="px-6 py-4 grid grid-cols-[1fr_auto_auto] items-center gap-4" data-student-id="${s.id}">
             <p class="text-navy font-medium truncate">${escapeHtml(s.full_name)}</p>
@@ -1118,17 +1149,22 @@
       const term = document.getElementById('scoring-term').value;
       if (!sessionId) { showStatus(statusEl, 'Select an academic session first.', true); return; }
 
+      const examOnly = isExamOnlyClass(activeAssignment.className);
       const rows = document.querySelectorAll('#scoring-rows > div[data-student-id]');
       const payload = Array.from(rows).map(row => {
-        const ca = row.querySelector('.ca-input').value;
         const exam = row.querySelector('.exam-input').value;
+        const caInput = row.querySelector('.ca-input');
+        // Exam-only classes (Crèche, KG 1, KG 2, Nursery 1) have no CA
+        // input at all — ca_score is stored as 0 so total_score (ca+exam)
+        // comes out exactly equal to the single exam-out-of-100 score.
+        const ca = examOnly ? '0' : (caInput ? caInput.value : '');
         return {
           student_id: row.dataset.studentId,
           subject_id: activeAssignment.subjectId,
           class_id: activeAssignment.classId,
           session_id: sessionId,
           term: term,
-          ca_score: ca === '' ? null : Number(ca),
+          ca_score: examOnly ? (exam === '' ? null : 0) : (ca === '' ? null : Number(ca)),
           exam_score: exam === '' ? null : Number(exam),
           entered_by: currentStaff.id,
         };
@@ -2010,8 +2046,13 @@
       const commentByStudent = {};
       (comments || []).forEach(c => { commentByStudent[c.student_id] = c.comment; });
 
+      // Crèche, KG 1, KG 2 and Nursery 1 have no CA component — just a
+      // single Exam/100 column that doubles as the subject total.
+      const examOnly = isExamOnlyClass(activeClass.className);
+
       // Build the subject column group header: CA / Exam / Total under
-      // each subject name, matching the layout of the paper master sheet.
+      // each subject name, matching the layout of the paper master sheet
+      // (or just a single Exam/100 column for exam-only classes).
       headRow.querySelectorAll('.subj-col-group').forEach(th => th.remove());
       // Insert subject headers before the Total/Average/Position columns
       // (the last 4 th elements in the row). Using insertAdjacentElement
@@ -2022,8 +2063,14 @@
         const th = document.createElement('th');
         th.className = 'subj-col-group px-2 py-3 font-medium text-center whitespace-nowrap border-l border-navy/10';
         // "/40", "/60", "/100" under each label so the expected cap for
-        // each column is always visible, same as the printed CA book.
-        th.innerHTML = `<div class="mb-1">${escapeHtml(subj.subject_name)}</div>
+        // each column is always visible, same as the printed CA book —
+        // exam-only classes just show a single Exam/100 column.
+        th.innerHTML = examOnly
+          ? `<div class="mb-1">${escapeHtml(subj.subject_name)}</div>
+          <div class="flex gap-2 text-[10px] text-navy/50 font-normal justify-center">
+            <span class="w-9">Exam/100</span>
+          </div>`
+          : `<div class="mb-1">${escapeHtml(subj.subject_name)}</div>
           <div class="flex gap-2 text-[10px] text-navy/50 font-normal justify-center">
             <span class="w-9">CA/40</span><span class="w-9">Exam/60</span><span class="w-9">Tot/100</span>
           </div>`;
@@ -2073,9 +2120,19 @@
           const row = scoresByStudent[s.id]?.[subj.id];
           const ca = row?.ca_score ?? '—', exam = row?.exam_score ?? '—', tot = row?.total_score ?? '—';
           // Red text for scores below threshold: CA<20, Exam<30, Total<50
+          // (exam-only classes judge their single Exam/100 column against
+          // the Total<50 threshold instead, since there is no CA/Exam split)
           const caClass  = (ca  !== '—' && Number(ca)  < 20) ? 'text-red-600 font-semibold' : 'text-navy/80';
+          const examOnlyExamClass = (exam !== '—' && Number(exam) < 50) ? 'text-red-600 font-semibold' : 'text-navy font-medium';
           const examClass= (exam!== '—' && Number(exam)< 30) ? 'text-red-600 font-semibold' : 'text-navy/80';
           const totClass = (tot !== '—' && Number(tot) < 50) ? 'text-red-600 font-semibold' : 'text-navy font-medium';
+          if (examOnly) {
+            return `<td class="px-2 py-3 align-top text-center border-l border-navy/10">
+              <div class="flex gap-2 justify-center">
+                <span class="w-9 ${examOnlyExamClass}">${escapeHtml(String(exam))}</span>
+              </div>
+            </td>`;
+          }
           return `<td class="px-2 py-3 align-top text-center border-l border-navy/10">
             <div class="flex gap-2 justify-center">
               <span class="w-9 ${caClass}">${escapeHtml(String(ca))}</span><span class="w-9 ${examClass}">${escapeHtml(String(exam))}</span><span class="w-9 ${totClass}">${escapeHtml(String(tot))}</span>
@@ -2120,6 +2177,7 @@
         classTeacherName: currentStaff.full_name,
         approvedAt: approvalRow?.approved_at || null,
         subjectList, students, scoresByStudent, totalsByStudent, positionByStudent, ordinal,
+        examOnly,
       };
     }
     let lastMasterSheetData = null;
@@ -2155,10 +2213,12 @@
       const { jsPDF } = window.jspdf;
 
       // Width budget: Student name column + (3 narrow number columns per
-      // subject) + Total/Average/Position. Page width grows with the
-      // number of subjects so nothing needs to be squeezed or dropped.
+      // subject, or just 1 for exam-only classes) + Total/Average/Position.
+      // Page width grows with the number of subjects so nothing needs to
+      // be squeezed or dropped.
+      const colsPerSubject = d.examOnly ? 1 : 3;
       const studentColW = 42, numColW = 11, summaryColW = 18;
-      const tableWidth = studentColW + d.subjectList.length * (numColW * 3) + summaryColW * 3;
+      const tableWidth = studentColW + d.subjectList.length * (numColW * colsPerSubject) + summaryColW * 3;
       const pageWidth = Math.max(297, tableWidth + 20); // never narrower than A4 landscape
       const doc = new jsPDF({ orientation: 'landscape', unit: 'mm', format: [pageWidth, 210] });
 
@@ -2191,14 +2251,21 @@
       }
 
       // Two-row header: subject name spanning 3 sub-columns (CA/40,
-      // Exam/60, Tot/100), matching the on-screen table exactly.
+      // Exam/60, Tot/100), matching the on-screen table exactly — or a
+      // single Exam/100 column for exam-only classes (Crèche, KG 1,
+      // KG 2, Nursery 1).
       const headerRow1 = [{ content: 'Student', rowSpan: 2, styles: { valign: 'middle' } }];
       const headerRow2 = [];
       d.subjectList.forEach(subj => {
-        headerRow1.push({ content: subj.subject_name, colSpan: 3, styles: { halign: 'center' } });
-        headerRow2.push({ content: 'CA/40', styles: { fontSize: 6 } });
-        headerRow2.push({ content: 'Exam/60', styles: { fontSize: 6 } });
-        headerRow2.push({ content: 'Tot/100', styles: { fontSize: 6 } });
+        if (d.examOnly) {
+          headerRow1.push({ content: subj.subject_name, colSpan: 1, styles: { halign: 'center' } });
+          headerRow2.push({ content: 'Exam/100', styles: { fontSize: 6 } });
+        } else {
+          headerRow1.push({ content: subj.subject_name, colSpan: 3, styles: { halign: 'center' } });
+          headerRow2.push({ content: 'CA/40', styles: { fontSize: 6 } });
+          headerRow2.push({ content: 'Exam/60', styles: { fontSize: 6 } });
+          headerRow2.push({ content: 'Tot/100', styles: { fontSize: 6 } });
+        }
       });
       ['Total', 'Average %', 'Position'].forEach(label => {
         headerRow1.push({ content: label, rowSpan: 2, styles: { valign: 'middle', halign: 'center' } });
@@ -2208,7 +2275,11 @@
         const row = [s.full_name];
         d.subjectList.forEach(subj => {
           const sc = d.scoresByStudent[s.id]?.[subj.id];
-          row.push(sc?.ca_score ?? '—', sc?.exam_score ?? '—', sc?.total_score ?? '—');
+          if (d.examOnly) {
+            row.push(sc?.exam_score ?? '—');
+          } else {
+            row.push(sc?.ca_score ?? '—', sc?.exam_score ?? '—', sc?.total_score ?? '—');
+          }
         });
         const t = d.totalsByStudent[s.id];
         const pos = d.positionByStudent[s.id];
