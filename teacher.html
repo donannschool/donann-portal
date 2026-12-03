@@ -686,6 +686,24 @@
     }
 
     // =================================================================
+    // SECONDARY CLASSES (JSS 1 – SS 3) — used to decide which teachers
+    // see the Quizzes / Study Materials / Projects / Compile CA Scores
+    // tabs, and to keep those tabs' own class/subject pickers limited to
+    // Secondary classes even for a teacher who ALSO has Primary/early
+    // years assignments (e.g. a "Primary Teacher" who also takes a JSS
+    // subject). Gated on actual assignments, not just staff.role, so it
+    // never misses a teacher whose role field doesn't reflect every
+    // class they teach.
+    // =================================================================
+    function isSecondaryClassName(className) {
+      const c = String(className || '').trim().toUpperCase().replace(/\s+/g, ' ');
+      return /^JSS ?[123]$/.test(c) || /^SS ?[123]$/.test(c);
+    }
+    function secondaryAssignments() {
+      return currentAssignments.filter(a => isSecondaryClassName(a.className));
+    }
+
+    // =================================================================
     // STATE
     // =================================================================
     let currentStaff = null;        // row from `staff` table
@@ -884,11 +902,12 @@
       // 4b. Secondary-only tabs — Quizzes, Study Materials, Projects and
       // Compile CA Scores all depend on the online quiz/project mechanism,
       // which primary school has no equivalent of at all (primary results
-      // stay on the paper Continuous Assessment book). Gated directly on
-      // the teacher's role (set by admin on the staff form), not just on
-      // which classes she's assigned to, so this never misfires for a
-      // teacher who doesn't have an assignment yet.
-      const isSecondaryTeacher = currentStaff.role === 'Secondary Teacher';
+      // stay on the paper Continuous Assessment book). Shown for a
+      // "Secondary Teacher" by role, AND for anyone else who has at
+      // least one actual JSS 1 – SS 3 subject assignment — e.g. a
+      // "Primary Teacher" who also covers a secondary subject should
+      // still see these tabs, regardless of what their main role says.
+      const isSecondaryTeacher = currentStaff.role === 'Secondary Teacher' || secondaryAssignments().length > 0;
       const secondaryOnlyTabs = ['quizzes', 'materials', 'projects', 'compileca'];
       secondaryOnlyTabs.forEach(tabKey => {
         const tabBtn = document.querySelector(`[data-tab="${tabKey}"]`);
@@ -1197,17 +1216,21 @@
 
     function ccaRenderAssignments() {
       const wrap = document.getElementById('cca-assignment-list');
-      if (!currentAssignments.length) {
+      // Secondary classes only (JSS 1 – SS 3) — Compile CA Scores doesn't
+      // apply to Primary/early years, even for a teacher who also has
+      // Primary assignments.
+      const assignments = secondaryAssignments();
+      if (!assignments.length) {
         wrap.innerHTML = '<p class="text-navy/40 text-sm">No subjects have been assigned to you yet.</p>';
         return;
       }
-      wrap.innerHTML = currentAssignments.map((a, i) => `
+      wrap.innerHTML = assignments.map((a, i) => `
         <button data-index="${i}" class="cca-card text-left bg-white border border-navy/10 p-4 hover:border-sky transition-colors">
           <p class="font-medium text-navy">${escapeHtml(a.subjectName)}</p>
           <p class="text-sm text-navy/50">${escapeHtml(a.className)}</p>
         </button>`).join('');
       wrap.querySelectorAll('.cca-card').forEach(btn => {
-        btn.addEventListener('click', () => ccaOpen(currentAssignments[Number(btn.dataset.index)]));
+        btn.addEventListener('click', () => ccaOpen(assignments[Number(btn.dataset.index)]));
       });
     }
 
@@ -2988,12 +3011,15 @@
 
     function smFillAssignments() {
       const sel = document.getElementById('sm-assignment');
-      if (!currentAssignments.length) {
+      // Secondary classes only (JSS 1 – SS 3) — keeps Primary/early years
+      // assignments out of this picker even for a teacher who has both.
+      const assignments = secondaryAssignments();
+      if (!assignments.length) {
         sel.innerHTML = '<option value="">No classes assigned to you yet</option>';
         return;
       }
       const prev = sel.value;
-      sel.innerHTML = currentAssignments.map((a, i) =>
+      sel.innerHTML = assignments.map((a, i) =>
         `<option value="${i}">${escapeHtml(a.className)} — ${escapeHtml(a.subjectName)}</option>`).join('');
       if (prev) sel.value = prev;
     }
@@ -3041,7 +3067,7 @@
       const btn = document.getElementById('sm-submit');
       const title = document.getElementById('sm-title').value.trim();
       const desc = document.getElementById('sm-desc').value.trim();
-      const a = currentAssignments[Number(document.getElementById('sm-assignment').value)];
+      const a = secondaryAssignments()[Number(document.getElementById('sm-assignment').value)];
       const file = document.getElementById('sm-file').files[0];
 
       if (!supabaseClient) return showStatus(statusEl, 'Not connected to Supabase.', true);
@@ -3125,12 +3151,15 @@
 
     function pjFillAssignments() {
       const sel = document.getElementById('pj-assignment');
-      if (!currentAssignments.length) {
+      // Secondary classes only (JSS 1 – SS 3) — keeps Primary/early years
+      // assignments out of this picker even for a teacher who has both.
+      const assignments = secondaryAssignments();
+      if (!assignments.length) {
         sel.innerHTML = '<option value="">No classes assigned to you yet</option>';
         return;
       }
       const prev = sel.value;
-      sel.innerHTML = currentAssignments.map((a, i) =>
+      sel.innerHTML = assignments.map((a, i) =>
         `<option value="${i}">${escapeHtml(a.className)} — ${escapeHtml(a.subjectName)}</option>`).join('');
       if (prev) sel.value = prev;
     }
@@ -3243,7 +3272,7 @@
       const btn = document.getElementById('pj-submit');
       const title = document.getElementById('pj-title').value.trim();
       const instructions = document.getElementById('pj-instructions').value.trim();
-      const a = currentAssignments[Number(document.getElementById('pj-assignment').value)];
+      const a = secondaryAssignments()[Number(document.getElementById('pj-assignment').value)];
       const dueVal = document.getElementById('pj-due').value;
 
       if (!supabaseClient) return showStatus(statusEl, 'Not connected to Supabase.', true);
