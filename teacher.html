@@ -862,11 +862,15 @@
       // 3. Subject assignments — strict privacy: only rows assigned to this teacher
       const { data: assignments } = await supabaseClient
         .from('staff_subject_assignments')
-        .select('class_id, subject_id, classes(class_name), subjects(subject_name)')
+        .select('class_id, subject_id, classes(class_name), subjects(subject_name, department)')
         .eq('staff_id', currentStaff.id);
       currentAssignments = (assignments || []).map(a => ({
         classId: a.class_id, subjectId: a.subject_id,
         className: a.classes?.class_name, subjectName: a.subjects?.subject_name,
+        // 'General' (or blank) means every student in the class takes it;
+        // 'Science' / 'Commercial' / 'Art' means only SS students in that
+        // department take it (electives).
+        subjectDepartment: a.subjects?.department || 'General',
       }));
       renderAssignmentList();
 
@@ -1089,15 +1093,28 @@
 
       // Teachers never type student names manually — the roster is pulled
       // dynamically for the assigned class.
-      const { data: students } = await supabaseClient
+      const { data: allStudents } = await supabaseClient
         .from('students')
-        .select('id, full_name')
+        .select('id, full_name, departments(department_name)')
         .eq('current_class_id', activeAssignment.classId)
         .eq('is_active', true)
         .order('full_name');
 
+      // Department-restricted subjects (Science / Commercial / Art
+      // electives in SS 1 – SS 3, e.g. Chemistry, Commerce, Literature)
+      // only apply to students actually in that department — a student
+      // in a different department never takes that subject, so they
+      // must not appear here at all (showing them invites an accidental
+      // 0 instead of correctly having no score for that subject).
+      const subjectDept = activeAssignment.subjectDepartment || 'General';
+      const students = subjectDept === 'General'
+        ? (allStudents || [])
+        : (allStudents || []).filter(s => s.departments?.department_name === subjectDept);
+
       if (!students || students.length === 0) {
-        rowsEl.innerHTML = '<p class="px-6 py-6 text-navy/40 text-sm">No active students in this class.</p>';
+        rowsEl.innerHTML = (allStudents && allStudents.length)
+          ? `<p class="px-6 py-6 text-navy/40 text-sm">No ${escapeHtml(subjectDept)} department students in this class.</p>`
+          : '<p class="px-6 py-6 text-navy/40 text-sm">No active students in this class.</p>';
         return;
       }
 
@@ -1263,12 +1280,22 @@
       const sessionId = document.getElementById('cca-session').value;
       const term = document.getElementById('cca-term').value;
 
-      const { data: students } = await supabaseClient
-        .from('students').select('id, full_name')
+      const { data: allStudents } = await supabaseClient
+        .from('students').select('id, full_name, departments(department_name)')
         .eq('current_class_id', ccaAssignment.classId).eq('is_active', true).order('full_name');
 
+      // Department-restricted subjects (Science / Commercial / Art
+      // electives) only apply to students in that department — same
+      // filtering as "My subjects" score entry.
+      const ccaSubjectDept = ccaAssignment.subjectDepartment || 'General';
+      const students = ccaSubjectDept === 'General'
+        ? (allStudents || [])
+        : (allStudents || []).filter(s => s.departments?.department_name === ccaSubjectDept);
+
       if (!students || students.length === 0) {
-        rowsEl.innerHTML = '<p class="px-6 py-6 text-navy/40 text-sm">No active students in this class.</p>';
+        rowsEl.innerHTML = (allStudents && allStudents.length)
+          ? `<p class="px-6 py-6 text-navy/40 text-sm">No ${escapeHtml(ccaSubjectDept)} department students in this class.</p>`
+          : '<p class="px-6 py-6 text-navy/40 text-sm">No active students in this class.</p>';
         return;
       }
       ccaRoster = students;
