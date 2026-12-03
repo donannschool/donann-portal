@@ -230,7 +230,7 @@
                 <tr id="master-head-row">
                   <th class="sticky-student-col px-4 py-3 font-medium whitespace-nowrap bg-navy/5">Student</th>
                   <!-- one CA / Exam / Total group per subject, injected by JS -->
-                  <th class="px-4 py-3 font-medium text-center whitespace-nowrap">Total</th>
+                  <th id="master-total-th" class="px-4 py-3 font-medium text-center whitespace-nowrap">Total</th>
                   <th class="px-4 py-3 font-medium text-center whitespace-nowrap">Average %</th>
                   <th class="px-4 py-3 font-medium text-center whitespace-nowrap">Position</th>
                   <th class="px-4 py-3 font-medium w-96 no-print">Class teacher comment</th>
@@ -2058,7 +2058,7 @@
       // (the last 4 th elements in the row). Using insertAdjacentElement
       // 'afterend' on the student column would reverse the order because
       // each new th lands at position 2, pushing the previous ones right.
-      const totalTh = headRow.querySelector('th:nth-last-child(4)'); // the "Total" th
+      const totalTh = document.getElementById('master-total-th');
       subjectList.forEach(subj => {
         const th = document.createElement('th');
         th.className = 'subj-col-group px-2 py-3 font-medium text-center whitespace-nowrap border-l border-navy/10';
@@ -2127,13 +2127,13 @@
           const examClass= (exam!== '—' && Number(exam)< 30) ? 'text-red-600 font-semibold' : 'text-navy/80';
           const totClass = (tot !== '—' && Number(tot) < 50) ? 'text-red-600 font-semibold' : 'text-navy font-medium';
           if (examOnly) {
-            return `<td class="px-2 py-3 align-top text-center border-l border-navy/10">
+            return `<td class="px-2 py-1.5 align-top text-center border-l border-navy/10">
               <div class="flex gap-2 justify-center">
                 <span class="w-9 ${examOnlyExamClass}">${escapeHtml(String(exam))}</span>
               </div>
             </td>`;
           }
-          return `<td class="px-2 py-3 align-top text-center border-l border-navy/10">
+          return `<td class="px-2 py-1.5 align-top text-center border-l border-navy/10">
             <div class="flex gap-2 justify-center">
               <span class="w-9 ${caClass}">${escapeHtml(String(ca))}</span><span class="w-9 ${examClass}">${escapeHtml(String(exam))}</span><span class="w-9 ${totClass}">${escapeHtml(String(tot))}</span>
             </div>
@@ -2145,15 +2145,15 @@
 
         return `
         <tr data-student-id="${s.id}">
-          <td class="sticky-student-col px-4 py-3 align-top font-medium text-navy whitespace-nowrap">${escapeHtml(s.full_name)}</td>
+          <td class="sticky-student-col px-4 py-1.5 align-top font-medium text-navy whitespace-nowrap">${escapeHtml(s.full_name)}</td>
           ${subjCells}
-          <td class="px-3 py-3 align-top text-center font-medium text-navy whitespace-nowrap">${t.avgPct === null ? '—' : t.total}</td>
-          <td class="px-3 py-3 align-top text-center font-medium text-navy whitespace-nowrap">${t.avgPct === null ? '—' : t.avgPct.toFixed(1) + '%'}</td>
-          <td class="px-3 py-3 align-top text-center whitespace-nowrap">${pos ? ordinal(pos) : '—'}</td>
-          <td class="px-4 py-3 align-top no-print">
-            <textarea class="comment-input field-input w-full min-w-[22rem]" rows="5" placeholder="Term review…">${escapeHtml(commentByStudent[s.id] || '')}</textarea>
+          <td class="px-3 py-1.5 align-top text-center font-medium text-navy whitespace-nowrap">${t.avgPct === null ? '—' : t.total}</td>
+          <td class="px-3 py-1.5 align-top text-center font-medium text-navy whitespace-nowrap">${t.avgPct === null ? '—' : t.avgPct.toFixed(1) + '%'}</td>
+          <td class="px-3 py-1.5 align-top text-center whitespace-nowrap">${pos ? ordinal(pos) : '—'}</td>
+          <td class="px-4 py-1.5 align-top no-print">
+            <textarea class="comment-input field-input w-full min-w-[22rem]" rows="2" placeholder="Term review…">${escapeHtml(commentByStudent[s.id] || '')}</textarea>
           </td>
-          <td class="px-4 py-3 align-top no-print ${isThirdTerm ? '' : 'hidden'} promotion-cell">
+          <td class="px-4 py-1.5 align-top no-print ${isThirdTerm ? '' : 'hidden'} promotion-cell">
             <select class="promotion-select field-input">
               <option value="">No change yet</option>
               <option value="Promoted">Promoted</option>
