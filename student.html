@@ -621,7 +621,7 @@
         // in the admin portal (see master_sheet_approvals).
         const { data: approvalRow } = await supabaseClient
           .from('master_sheet_approvals')
-          .select('approved_at')
+          .select('approved_at, positions')
           .eq('class_id', student.current_class_id)
           .eq('session_id', targetSessionId)
           .eq('term', targetTerm)
@@ -714,80 +714,17 @@
           .limit(1)
           .maybeSingle();
 
-        // Position — ranked against the rest of this student's class for
-        // the same session/term, mirroring admin.html's master-sheet
-        // position logic exactly (average % of total obtainable score
-        // across each student's own expected subjects, ties broken
-        // alphabetically by full name, every student getting a distinct
-        // rank).
-        let position = null;
-        if (student.current_class_id) {
-          const { data: classmates } = await supabaseClient
-            .from('students')
-            .select('id, full_name, department_id')
-            .eq('current_class_id', student.current_class_id)
-            .eq('is_active', true);
-
-          const { data: classSubjectLinks } = await supabaseClient
-            .from('class_subjects')
-            .select('subject_id, subjects(id, subject_name, department)')
-            .eq('class_id', student.current_class_id);
-          const classSubjectList = (classSubjectLinks || [])
-            .map(l => l.subjects)
-            .filter(Boolean);
-
-          const classmateIds = (classmates || []).map(s => s.id);
-          const { data: classmateScores } = classmateIds.length
-            ? await supabaseClient
-                .from('scores')
-                .select('student_id, subject_id, total_score')
-                .in('student_id', classmateIds)
-                .eq('session_id', targetSessionId)
-                .eq('term', targetTerm)
-            : { data: [] };
-
-          const scoresByClassmate = {};
-          (classmateScores || []).forEach(s => {
-            if (!scoresByClassmate[s.student_id]) scoresByClassmate[s.student_id] = {};
-            scoresByClassmate[s.student_id][s.subject_id] = s.total_score;
-          });
-
-          // department_id → department_name lookup, since departments
-          // isn't joined on the classmates query above.
-          const deptIds = [...new Set((classmates || []).map(s => s.department_id).filter(Boolean))];
-          let deptNameById = {};
-          if (deptIds.length) {
-            const { data: deptRows } = await supabaseClient
-              .from('departments')
-              .select('id, department_name')
-              .in('id', deptIds);
-            (deptRows || []).forEach(d => { deptNameById[d.id] = d.department_name; });
-          }
-
-          const studentTotals = (classmates || []).map(s => {
-            const studentDept = deptNameById[s.department_id] || 'General';
-            const expectedSubjects = classSubjectList.filter(subj =>
-              (subj.department || 'General') === 'General' || subj.department === studentDept);
-            const mine = expectedSubjects
-              .map(subj => scoresByClassmate[s.id]?.[subj.id])
-              .filter(v => v !== undefined && v !== null);
-            const total = mine.reduce((sum, v) => sum + Number(v), 0);
-            const maxPossible = expectedSubjects.length * 100;
-            const avgPct = (maxPossible > 0 && mine.length > 0) ? (total / maxPossible) * 100 : null;
-            return { studentId: s.id, avgPct, fullName: s.full_name };
-          });
-
-          const ranked = studentTotals
-            .filter(t => t.avgPct !== null)
-            .slice()
-            .sort((a, b) => b.avgPct - a.avgPct || a.fullName.localeCompare(b.fullName));
-          const idx = ranked.findIndex(t => t.studentId === student.id);
-          if (idx !== -1) {
-            const n = idx + 1;
-            const s = ['th', 'st', 'nd', 'rd'], v = n % 100;
-            position = n + (s[(v - 20) % 10] || s[v] || s[0]);
-          }
-        }
+        // Position — read directly from what the Academic Admin's
+        // approval step already computed and froze for this class/
+        // session/term (see master_sheet_approvals.positions), rather
+        // than recomputed here. A student's own login can only read her
+        // own scores, not her classmates', so trying to rank her here
+        // would silently see everyone else as having no score at all —
+        // making her look like "1st" no matter her real position. The
+        // admin side has full visibility and computes this once, at the
+        // moment of approval, so every student's card always matches
+        // the master sheet exactly.
+        const position = approvalRow?.positions?.[student.id] || null;
 
         renderReportCard({
           student,
