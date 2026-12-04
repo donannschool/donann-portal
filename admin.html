@@ -872,7 +872,7 @@
                     <th id="ams-total-th" class="px-4 py-3 font-medium text-center whitespace-nowrap">Total</th>
                     <th class="px-4 py-3 font-medium text-center whitespace-nowrap">Average %</th>
                     <th class="px-4 py-3 font-medium text-center whitespace-nowrap">Position</th>
-                    <th class="px-4 py-3 font-medium w-[32rem] no-print">Class teacher comment</th>
+                    <th class="px-4 py-3 font-medium w-96 no-print">Class teacher comment</th>
                   </tr>
                 </thead>
                 <tbody id="ams-rows" class="divide-y divide-navy/10">
@@ -4713,8 +4713,8 @@
           <td class="px-3 py-1.5 align-top text-center font-medium text-navy whitespace-nowrap">${t.avgPct === null ? '—' : t.total}</td>
           <td class="px-3 py-1.5 align-top text-center font-medium text-navy whitespace-nowrap">${t.avgPct === null ? '—' : t.avgPct.toFixed(1) + '%'}</td>
           <td class="px-3 py-1.5 align-top text-center whitespace-nowrap">${pos ? ordinal(pos) : '—'}</td>
-          <td class="px-4 py-1.5 align-top text-navy/70 no-print">
-            <div class="max-h-16 overflow-y-auto leading-snug">${commentByStudent[s.id] ? escapeHtml(commentByStudent[s.id]) : '<span class="text-navy/30">No comment yet</span>'}</div>
+          <td class="px-4 py-1.5 align-top no-print">
+            <textarea class="field-input w-full min-w-[22rem] bg-navy/5 text-navy/70 cursor-default" rows="2" readonly placeholder="No comment yet">${escapeHtml(commentByStudent[s.id] || '')}</textarea>
           </td>
         </tr>
       `;
