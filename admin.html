@@ -4552,9 +4552,14 @@
       // coverage), so all of them are shown if so.
       const { data: classTeacherRows } = await supabaseClient
         .from('staff_class_teacher')
-        .select('staff(full_name)')
+        .select('staff(full_name, signature_url)')
         .eq('class_id', classId);
       const classTeacherNames = (classTeacherRows || []).map(r => r.staff?.full_name).filter(Boolean);
+      // When a class has more than one class teacher (shared coverage),
+      // only the first one's uploaded signature is printed — showing
+      // every name is fine, but stacking multiple signature images
+      // would get cramped, and this is a rare case in practice.
+      const classTeacherSignatureUrl = (classTeacherRows || []).map(r => r.staff?.signature_url).filter(Boolean)[0] || null;
       document.getElementById('ams-print-classteacher').textContent =
         classTeacherNames.length ? `Class teacher: ${classTeacherNames.join(', ')}` : '';
 
@@ -4716,6 +4721,7 @@
         classTeacherName: classTeacherNames.length ? classTeacherNames.join(', ') : '—',
         approvedAt: currentApproval?.approved_at || null,
         academicAdminName: amsPrincipal.name, signatureUrl: amsPrincipal.signatureUrl,
+        classTeacherSignatureUrl,
         subjectList, students, scoresByStudent, totalsByStudent, positionByStudent, ordinal,
         examOnly,
       };
@@ -4791,7 +4797,7 @@
     // The signature is pulled from whatever the Academic Admin has saved
     // in Admin Dashboard → My Signature — nothing to re-upload per sheet,
     // it just appears automatically the moment the sheet is approved.
-    function drawApprovalBlock(doc, pageWidth, d, sig) {
+    function drawApprovalBlock(doc, pageWidth, d, sig, classTeacherSig) {
       const pageH = doc.internal.pageSize.getHeight();
       let y = (doc.lastAutoTable?.finalY || 40) + 14;
       if (y + 30 > pageH - 8) { doc.addPage(); y = 20; }
@@ -4825,13 +4831,20 @@
         doc.setTextColor(0, 0, 0);
       }
 
-      // ---- Right: Class Teacher (typed name only, no signature needed —
-      // she's already the one signed in to produce this sheet) ----
+      // ---- Right: Class Teacher — her own uploaded signature (from the
+      // same "My Signature" feature in the Teacher Portal, keyed to her
+      // own staff record) appears automatically if she's uploaded one,
+      // same as the Academic Admin's block on the left. If the class
+      // has more than one class teacher, only the first one's signature
+      // is shown (see note where classTeacherSignatureUrl is built). ----
       const rightBoxW = 70;
       const rightX = pageWidth - 10 - rightBoxW;
       doc.setFont('helvetica', 'normal');
       doc.setFontSize(8);
       doc.text('Class Teacher:', rightX, y + 14);
+      if (classTeacherSig) {
+        try { doc.addImage(classTeacherSig.dataUrl, classTeacherSig.format, rightX + 28, y + 2, 38, 12); } catch { /* skip image */ }
+      }
       doc.line(rightX + 28, y + 14, rightX + rightBoxW, y + 14);
       doc.setFont('helvetica', 'bold');
       doc.setFontSize(9);
@@ -4928,8 +4941,11 @@
         },
       });
 
-      const sig = await loadImageForPdf(d.signatureUrl);
-      drawApprovalBlock(doc, pageWidth, d, sig);
+      const [sig, classTeacherSig] = await Promise.all([
+        loadImageForPdf(d.signatureUrl),
+        loadImageForPdf(d.classTeacherSignatureUrl),
+      ]);
+      drawApprovalBlock(doc, pageWidth, d, sig, classTeacherSig);
 
       const fileSafe = (s) => String(s).replace(/[^\w\-]+/g, '_');
       doc.save(`Master_Sheet_${fileSafe(d.className)}_${fileSafe(d.term)}_${fileSafe(d.sessionLabel)}.pdf`);
