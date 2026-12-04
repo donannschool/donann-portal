@@ -5022,8 +5022,60 @@
       const { classId, sessionId, term, classLabel } = amsApprovalCtx;
       if (!confirm(`Approve ${classLabel}'s ${term} result? Cleared students in this class will immediately be able to see their result.`)) return;
 
+      // Positions are computed and frozen right here, as the admin (who
+      // can read every student's scores), and stored against this
+      // approval row. A student's own report card later just reads this
+      // stored value instead of trying to rank herself against
+      // classmates' scores she has no permission to see — which was
+      // silently returning only her own row and making every student
+      // look like "1st of 1". studentTotals/ranked here reuse the exact
+      // same ranking this class's master sheet already shows, computed
+      // moments ago in loadAmsApprovalStatus's caller (renderMasterSheet)
+      // — recomputed fresh here so approval always matches what the
+      // admin is looking at on screen right as they click Approve.
+      const { data: students } = await supabaseClient
+        .from('students')
+        .select('id, full_name, departments(department_name)')
+        .eq('current_class_id', classId)
+        .eq('is_active', true);
+
+      const { data: classSubjectLinks } = await supabaseClient
+        .from('class_subjects')
+        .select('subject_id, subjects(id, subject_name, department)')
+        .eq('class_id', classId);
+      const subjectList = (classSubjectLinks || []).map(l => l.subjects).filter(Boolean);
+
+      const studentIds = (students || []).map(s => s.id);
+      const { data: scores } = studentIds.length
+        ? await supabaseClient.from('scores').select('student_id, subject_id, total_score')
+            .in('student_id', studentIds).eq('session_id', sessionId).eq('term', term)
+        : { data: [] };
+
+      const scoresByStudent = {};
+      (scores || []).forEach(s => {
+        if (!scoresByStudent[s.student_id]) scoresByStudent[s.student_id] = {};
+        scoresByStudent[s.student_id][s.subject_id] = s.total_score;
+      });
+
+      const studentTotals = (students || []).map(s => {
+        const studentDept = s.departments?.department_name || 'General';
+        const expectedSubjects = subjectList.filter(subj =>
+          (subj.department || 'General') === 'General' || subj.department === studentDept);
+        const mine = expectedSubjects.map(subj => scoresByStudent[s.id]?.[subj.id]).filter(v => v !== undefined && v !== null);
+        const total = mine.reduce((sum, v) => sum + Number(v), 0);
+        const maxPossible = expectedSubjects.length * 100;
+        const avgPct = (maxPossible > 0 && mine.length > 0) ? (total / maxPossible) * 100 : null;
+        return { studentId: s.id, avgPct, fullName: s.full_name };
+      });
+
+      const ranked = studentTotals.filter(t => t.avgPct !== null).slice()
+        .sort((a, b) => b.avgPct - a.avgPct || a.fullName.localeCompare(b.fullName));
+      const ordinal = n => { const sfx = ['th', 'st', 'nd', 'rd'], v = n % 100; return n + (sfx[(v - 20) % 10] || sfx[v] || sfx[0]); };
+      const positions = {};
+      ranked.forEach((t, i) => { positions[t.studentId] = ordinal(i + 1); });
+
       const { error } = await supabaseClient.from('master_sheet_approvals').insert({
-        class_id: classId, session_id: sessionId, term: term,
+        class_id: classId, session_id: sessionId, term: term, positions: positions,
       });
       if (error) {
         alert('Could not approve this master sheet: ' + error.message);
