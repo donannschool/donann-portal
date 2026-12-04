@@ -54,10 +54,15 @@
      the wrong row once the name has scrolled out of view. */
   #ams-table-scroll, #master-table-scroll { position: relative; }
   .sticky-student-col {
-    position: sticky; left: 0; z-index: 2;
+    position: sticky; left: 0; z-index: 5;
     box-shadow: 2px 0 4px -2px rgba(27,58,107,0.15);
   }
   td.sticky-student-col { background: white; }
+  th.sticky-student-col { background: #eef1f8; z-index: 6; }
+  /* Every other header cell must sit at a lower stacking order than the
+     sticky Student column, or its text bleeds visually into/under the
+     sticky column as the table is scrolled horizontally. */
+  #ams-head-row th:not(.sticky-student-col) { position: relative; z-index: 1; }
 </style>
 </head>
 <body class="bg-[#F5F7FA] text-navy-dark font-body">
@@ -867,7 +872,7 @@
                     <th id="ams-total-th" class="px-4 py-3 font-medium text-center whitespace-nowrap">Total</th>
                     <th class="px-4 py-3 font-medium text-center whitespace-nowrap">Average %</th>
                     <th class="px-4 py-3 font-medium text-center whitespace-nowrap">Position</th>
-                    <th class="px-4 py-3 font-medium w-96 no-print">Class teacher comment</th>
+                    <th class="px-4 py-3 font-medium w-[32rem] no-print">Class teacher comment</th>
                   </tr>
                 </thead>
                 <tbody id="ams-rows" class="divide-y divide-navy/10">
@@ -4709,7 +4714,7 @@
           <td class="px-3 py-1.5 align-top text-center font-medium text-navy whitespace-nowrap">${t.avgPct === null ? '—' : t.avgPct.toFixed(1) + '%'}</td>
           <td class="px-3 py-1.5 align-top text-center whitespace-nowrap">${pos ? ordinal(pos) : '—'}</td>
           <td class="px-4 py-1.5 align-top text-navy/70 no-print">
-            ${commentByStudent[s.id] ? escapeHtml(commentByStudent[s.id]) : '<span class="text-navy/30">No comment yet</span>'}
+            <div class="max-h-16 overflow-y-auto leading-snug">${commentByStudent[s.id] ? escapeHtml(commentByStudent[s.id]) : '<span class="text-navy/30">No comment yet</span>'}</div>
           </td>
         </tr>
       `;
