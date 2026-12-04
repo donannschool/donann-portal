@@ -65,7 +65,7 @@
   #ams-head-row th:not(.sticky-student-col) { position: relative; z-index: 1; }
 </style>
 </head>
-<body class="bg-[#F5F7FA] text-navy-dark font-body">
+<body class="bg-[#F5F7FA] text-navy-dark font-body overflow-x-hidden">
 
   <!-- ============ CONFIG BANNER ============ -->
   <div id="config-banner" class="hidden bg-amber-50 border-b-2 border-amber-400 text-amber-900 text-sm text-center px-4 py-2">
@@ -872,7 +872,7 @@
                     <th id="ams-total-th" class="px-4 py-3 font-medium text-center whitespace-nowrap">Total</th>
                     <th class="px-4 py-3 font-medium text-center whitespace-nowrap">Average %</th>
                     <th class="px-4 py-3 font-medium text-center whitespace-nowrap">Position</th>
-                    <th class="px-4 py-3 font-medium w-96 no-print">Class teacher comment</th>
+                    <th class="px-4 py-3 font-medium w-[28rem] no-print">Class teacher comment</th>
                   </tr>
                 </thead>
                 <tbody id="ams-rows" class="divide-y divide-navy/10">
@@ -4714,7 +4714,7 @@
           <td class="px-3 py-1.5 align-top text-center font-medium text-navy whitespace-nowrap">${t.avgPct === null ? '—' : t.avgPct.toFixed(1) + '%'}</td>
           <td class="px-3 py-1.5 align-top text-center whitespace-nowrap">${pos ? ordinal(pos) : '—'}</td>
           <td class="px-4 py-1.5 align-top no-print">
-            <textarea class="field-input w-full min-w-[22rem] bg-navy/5 text-navy/70 cursor-default" rows="2" readonly placeholder="No comment yet">${escapeHtml(commentByStudent[s.id] || '')}</textarea>
+            <textarea class="field-input w-full min-w-[26rem] bg-navy/5 text-navy/70 cursor-default" rows="2" readonly placeholder="No comment yet">${escapeHtml(commentByStudent[s.id] || '')}</textarea>
           </td>
         </tr>
       `;
