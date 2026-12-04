@@ -309,11 +309,11 @@
       </section>
 
       <!-- ========================================================= -->
-      <!-- TAB: MY SIGNATURE (Principal only)                         -->
+      <!-- TAB: MY SIGNATURE (every staff member)                     -->
       <!-- ========================================================= -->
       <section id="tab-signature" class="panel">
         <h1 class="font-display text-2xl text-navy mb-1">My signature</h1>
-        <p class="text-navy/60 mb-6">Upload a scanned or photographed image of your signature. It will appear automatically on every student report card and class master sheet, printed as the Academic Admin's signature.</p>
+        <p class="text-navy/60 mb-6">Upload a scanned or photographed image of your signature once. It will appear automatically wherever you're listed as the Academic Admin and/or as a Class Teacher on a class master sheet — no need to re-upload per class or per term, and if your role changes (or a class gets a new class teacher later), this still only needs to be done once per person.</p>
 
         <div class="bg-white border border-navy/10 p-6 max-w-md space-y-4">
           <div>
@@ -926,18 +926,18 @@
         document.querySelector('[data-tab="quizzes"]').classList.add('hidden');
       }
 
-      // 5. Signature tab — Principal only.
+      // 5. Signature tab — every staff member gets one, since any
+      // teacher can be made a class teacher (this term or a future
+      // term), and the Academic Admin may also hold a class teacher
+      // role at the same time. One signature per person, reused
+      // automatically in every place that person is listed.
       const signatureTab = document.querySelector('[data-tab="signature"]');
-      if (currentStaff.role === 'Principal') {
-        signatureTab.classList.remove('hidden');
-        loadSignaturePreview();
-      } else {
-        signatureTab.classList.add('hidden');
-      }
+      signatureTab.classList.remove('hidden');
+      loadSignaturePreview();
     }
 
     // =================================================================
-    // MY SIGNATURE (Principal only) — upload once, used on every
+    // MY SIGNATURE (every staff member) — upload once, used on every
     // student report card via staff.signature_url.
     // =================================================================
     function loadSignaturePreview() {
@@ -2247,6 +2247,13 @@
         classTeacherName: currentStaff.full_name,
         approvedAt: approvalRow?.approved_at || null,
         academicAdminName, signatureUrl: principalRow?.signature_url || null,
+        // Her own uploaded signature (if any) — she can see this tab
+        // only for classes she is actually the class teacher of, so her
+        // own staff row is always the right signature to use here. If
+        // she also happens to be the Academic Admin, this is the exact
+        // same signature already used in the left-hand approval block —
+        // uploaded once, reused automatically in both places.
+        classTeacherSignatureUrl: currentStaff.signature_url || null,
         subjectList, students, scoresByStudent, totalsByStudent, positionByStudent, ordinal,
         examOnly,
       };
@@ -2307,7 +2314,7 @@
     // The signature is pulled from whatever the Academic Admin has saved
     // in Admin Dashboard → My Signature — nothing to re-upload per sheet,
     // it just appears automatically the moment the sheet is approved.
-    function drawApprovalBlock(doc, pageWidth, d, sig) {
+    function drawApprovalBlock(doc, pageWidth, d, sig, classTeacherSig) {
       const pageH = doc.internal.pageSize.getHeight();
       let y = (doc.lastAutoTable?.finalY || 40) + 14;
       if (y + 30 > pageH - 8) { doc.addPage(); y = 20; }
@@ -2341,13 +2348,18 @@
         doc.setTextColor(0, 0, 0);
       }
 
-      // ---- Right: Class Teacher (typed name only, no signature needed —
-      // she's already the one signed in to produce this sheet) ----
+      // ---- Right: Class Teacher — her own uploaded signature (from the
+      // same "My Signature" feature, keyed to her own staff record)
+      // appears automatically if she's uploaded one, same as the
+      // Academic Admin's block on the left ----
       const rightBoxW = 70;
       const rightX = pageWidth - 10 - rightBoxW;
       doc.setFont('helvetica', 'normal');
       doc.setFontSize(8);
       doc.text('Class Teacher:', rightX, y + 14);
+      if (classTeacherSig) {
+        try { doc.addImage(classTeacherSig.dataUrl, classTeacherSig.format, rightX + 28, y + 2, 38, 12); } catch { /* skip image */ }
+      }
       doc.line(rightX + 28, y + 14, rightX + rightBoxW, y + 14);
       doc.setFont('helvetica', 'bold');
       doc.setFontSize(9);
@@ -2447,8 +2459,11 @@
         margin: { left: 10, right: 10 },
       });
 
-      const sig = await loadImageForPdf(d.signatureUrl);
-      drawApprovalBlock(doc, pageWidth, d, sig);
+      const [sig, classTeacherSig] = await Promise.all([
+        loadImageForPdf(d.signatureUrl),
+        loadImageForPdf(d.classTeacherSignatureUrl),
+      ]);
+      drawApprovalBlock(doc, pageWidth, d, sig, classTeacherSig);
 
       const fileSafe = (s) => String(s).replace(/[^\w\-]+/g, '_');
       doc.save(`Master_Sheet_${fileSafe(d.className)}_${fileSafe(d.term)}_${fileSafe(d.sessionLabel)}.pdf`);
