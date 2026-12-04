@@ -50,10 +50,15 @@
      be misread against the wrong row once the name scrolls out of view. */
   #master-table-scroll { position: relative; }
   .sticky-student-col {
-    position: sticky; left: 0; z-index: 2;
+    position: sticky; left: 0; z-index: 5;
     box-shadow: 2px 0 4px -2px rgba(27,58,107,0.15);
   }
   td.sticky-student-col { background: white; }
+  th.sticky-student-col { background: #eef1f8; z-index: 6; }
+  /* Every other header cell must sit at a lower stacking order than the
+     sticky Student column, or its text bleeds visually into/under the
+     sticky column as the table is scrolled horizontally. */
+  #master-head-row th:not(.sticky-student-col) { position: relative; z-index: 1; }
 </style>
 </head>
 <body class="bg-[#F5F7FA] text-navy-dark font-body min-h-screen">
