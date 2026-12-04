@@ -225,6 +225,10 @@
             <p class="text-navy/50 text-xs mb-1">Class teacher</p>
             <p class="font-medium text-navy" id="stat-class-teacher">&mdash;</p>
           </div>
+          <div>
+            <p class="text-navy/50 text-xs mb-1">Position</p>
+            <p class="font-medium text-navy" id="stat-position">&mdash;</p>
+          </div>
         </div>
       </div>
 
@@ -276,6 +280,7 @@
           <p class="text-xs text-navy/50 mt-1">Class teacher's signature</p>
         </div>
         <div>
+          <p id="principal-name" class="text-sm font-medium text-navy mb-1">&mdash;</p>
           <div class="border-b border-navy/40 h-14 flex items-end pb-1">
             <img id="principal-signature-img" src="" alt="Academic Admin's signature" class="hidden h-12 object-contain">
             <p id="principal-signature-text" class="signature-cursive text-2xl text-navy"></p>
@@ -709,6 +714,81 @@
           .limit(1)
           .maybeSingle();
 
+        // Position — ranked against the rest of this student's class for
+        // the same session/term, mirroring admin.html's master-sheet
+        // position logic exactly (average % of total obtainable score
+        // across each student's own expected subjects, ties broken
+        // alphabetically by full name, every student getting a distinct
+        // rank).
+        let position = null;
+        if (student.current_class_id) {
+          const { data: classmates } = await supabaseClient
+            .from('students')
+            .select('id, full_name, department_id')
+            .eq('current_class_id', student.current_class_id)
+            .eq('is_active', true);
+
+          const { data: classSubjectLinks } = await supabaseClient
+            .from('class_subjects')
+            .select('subject_id, subjects(id, subject_name, department)')
+            .eq('class_id', student.current_class_id);
+          const classSubjectList = (classSubjectLinks || [])
+            .map(l => l.subjects)
+            .filter(Boolean);
+
+          const classmateIds = (classmates || []).map(s => s.id);
+          const { data: classmateScores } = classmateIds.length
+            ? await supabaseClient
+                .from('scores')
+                .select('student_id, subject_id, total_score')
+                .in('student_id', classmateIds)
+                .eq('session_id', targetSessionId)
+                .eq('term', targetTerm)
+            : { data: [] };
+
+          const scoresByClassmate = {};
+          (classmateScores || []).forEach(s => {
+            if (!scoresByClassmate[s.student_id]) scoresByClassmate[s.student_id] = {};
+            scoresByClassmate[s.student_id][s.subject_id] = s.total_score;
+          });
+
+          // department_id → department_name lookup, since departments
+          // isn't joined on the classmates query above.
+          const deptIds = [...new Set((classmates || []).map(s => s.department_id).filter(Boolean))];
+          let deptNameById = {};
+          if (deptIds.length) {
+            const { data: deptRows } = await supabaseClient
+              .from('departments')
+              .select('id, department_name')
+              .in('id', deptIds);
+            (deptRows || []).forEach(d => { deptNameById[d.id] = d.department_name; });
+          }
+
+          const studentTotals = (classmates || []).map(s => {
+            const studentDept = deptNameById[s.department_id] || 'General';
+            const expectedSubjects = classSubjectList.filter(subj =>
+              (subj.department || 'General') === 'General' || subj.department === studentDept);
+            const mine = expectedSubjects
+              .map(subj => scoresByClassmate[s.id]?.[subj.id])
+              .filter(v => v !== undefined && v !== null);
+            const total = mine.reduce((sum, v) => sum + Number(v), 0);
+            const maxPossible = expectedSubjects.length * 100;
+            const avgPct = (maxPossible > 0 && mine.length > 0) ? (total / maxPossible) * 100 : null;
+            return { studentId: s.id, avgPct, fullName: s.full_name };
+          });
+
+          const ranked = studentTotals
+            .filter(t => t.avgPct !== null)
+            .slice()
+            .sort((a, b) => b.avgPct - a.avgPct || a.fullName.localeCompare(b.fullName));
+          const idx = ranked.findIndex(t => t.studentId === student.id);
+          if (idx !== -1) {
+            const n = idx + 1;
+            const s = ['th', 'st', 'nd', 'rd'], v = n % 100;
+            position = n + (s[(v - 20) % 10] || s[v] || s[0]) + ` of ${ranked.length}`;
+          }
+        }
+
         renderReportCard({
           student,
           activeTerm: targetTerm,
@@ -719,6 +799,7 @@
           classTeacherName,
           principalName: principalRow?.full_name || '',
           principalSignatureUrl: principalRow?.signature_url || null,
+          position,
         });
 
         showOnly(stateDashboard);
@@ -741,13 +822,15 @@
     // ---------------------------------------------------------------
     // RENDER REPORT CARD
     // ---------------------------------------------------------------
-    function renderReportCard({ student, activeTerm, isCleared, scores, classAverageBySubject, teacherComment, classTeacherName, principalName, principalSignatureUrl }) {
+    function renderReportCard({ student, activeTerm, isCleared, scores, classAverageBySubject, teacherComment, classTeacherName, principalName, principalSignatureUrl, position }) {
       document.getElementById('dash-title').textContent = `${student.full_name.split(' ')[0]}'s report card`;
       document.getElementById('sheet-term').textContent = activeTerm;
       document.getElementById('stat-name').textContent = student.full_name;
       document.getElementById('stat-class').textContent = student.class_name;
       document.getElementById('stat-username').textContent = student.username || '—';
       document.getElementById('stat-class-teacher').textContent = classTeacherName || '—';
+      document.getElementById('stat-position').textContent = position || '—';
+      document.getElementById('principal-name').textContent = principalName || '—';
 
       // Passport photo on the printed sheet — same source as the portal
       // avatar (students.photo_url). Left hidden if none is on file.
